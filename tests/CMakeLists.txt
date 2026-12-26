@@ -92,13 +92,16 @@ if(TARGET mm_model_cohere_asr)
     LIBS nlohmann_json::nlohmann_json LABELS cpu)
 endif()
 if(APPLE AND TARGET mm_model_cohere_asr)
-  # Needs ggml with tools/ggml_metal_report_failure.patch.
+  # Need ggml with tools/ggml_metal_on_demand.patch and tools/ggml_metal_report_failure.patch.
+  mm_add_test(mm_ggml_metal_kernel_test SOURCES ggml_metal_kernel_test.cc
+    LIBS ggml::ggml ggml::ggml-base "-framework Metal" objc LABELS cpu)
   mm_add_test(mm_ggml_metal_failure_test SOURCES ggml_metal_failure_test.cc
     LIBS ggml::ggml ggml::ggml-base mm_core_iface "-framework Metal" objc LABELS cpu)
   add_test(NAME mm_ggml_metal_failure_private_test COMMAND mm_ggml_metal_failure_test)
   set_tests_properties(mm_ggml_metal_failure_private_test PROPERTIES LABELS cpu TIMEOUT 300
     ENVIRONMENT "GGML_METAL_SHARED_BUFFERS_DISABLE=1")
-  set_tests_properties(mm_ggml_metal_failure_test mm_ggml_metal_failure_private_test PROPERTIES SKIP_RETURN_CODE 77)
+  set_tests_properties(mm_ggml_metal_kernel_test mm_ggml_metal_failure_test mm_ggml_metal_failure_private_test
+    PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(APPLE AND TARGET mm_model_ast_audioset)
   mm_add_test(mm_ast_apple_sgemm_test SOURCES apple_sgemm_test.cc LIBS ggml::ggml mm_core_iface "-framework Accelerate" LABELS cpu)
@@ -107,7 +110,10 @@ endif()
 add_executable(mm_header_c_test core/multimodal_h_test.c)
 target_link_libraries(mm_header_c_test PRIVATE multimodal_core)
 set_target_properties(mm_header_c_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND MSVC)
+  # clang-cl reads -Wall as every warning and does not take -pedantic.
+  target_compile_options(mm_header_c_test PRIVATE /W4 /WX /clang:-pedantic)
+elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(mm_header_c_test PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME mm_header_c_test COMMAND mm_header_c_test)
@@ -259,6 +265,8 @@ mm_add_test(mm_qwen_image_noise_test SOURCES qwen_image_21_noise_test.cc LABELS 
 mm_add_test(mm_sano_split_test SOURCES sano_split_test.cc "${PROJECT_SOURCE_DIR}/models/sano/src/frontend.cpp" LIBS ${CMAKE_DL_LIBS} LABELS cpu)
 mm_add_test(mm_diar_gemm_bf16_test SOURCES diar_gemm_bf16_test.cc LABELS cpu)
 set_tests_properties(mm_diar_gemm_bf16_test PROPERTIES SKIP_RETURN_CODE 77)  # no AVX-512 BF16 on this machine
+mm_add_test(mm_diar_gemm_narrow_test SOURCES diar_gemm_narrow_test.cc LABELS cpu)
+set_tests_properties(mm_diar_gemm_narrow_test PROPERTIES SKIP_RETURN_CODE 77)  # no AVX2 on this machine
 
 # Every int8 x int8 routine of the two KittenTTS engine copies against the scalar product, for all byte pairs: one
 # build per instruction-set level the compiler has. A level the CPU lacks is reported as skipped. GCC and Clang only.
