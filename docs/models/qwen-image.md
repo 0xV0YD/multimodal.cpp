@@ -118,7 +118,7 @@ BF16 is the default and uses about 34 GB of disk. The ready precisions share a t
 
 For NVIDIA and AMD GPUs with less memory there are `qwen-image-2.1:q8_0` and `qwen-image-2.1:q4_k`. When everything fits, a 1024x1024 image takes about 12 GB of GPU memory with Q8_0 and 8 GB with Q4_K, and editing one image about 16 GB and 13 GB. With less free memory, down to about 8 GB on NVIDIA GPUs and 9 GB on AMD GPUs, they stream a part of the transformer from system memory (about 10 GB of it with Q8_0 and 6 GB with Q4_K). Q8_0 images look like BF16 images; Q4_K changes details. On AMD GPUs, BF16 is faster when it fits.
 
-On Apple silicon, Q8_0 (the default there) and Q4_K run on Metal and the CPU; Metal reads the transformer blocks from the mapped file, so a 16 GB Mac is enough. Q8_0 downloads about 25 GB and Q4_K about 20 GB. See `multimodal show qwen-image-2.1` for available precisions. For conversion and runtime builds, see [Build from source](../build.md#development-builds).
+On Apple silicon, Q8_0 (the default there) and Q4_K run on Metal and the CPU; Metal reads the transformer blocks from the mapped file, so a 16 GB Mac is enough, at 1024x1024 too (edits were checked with one reference picture). Q8_0 downloads about 25 GB and Q4_K about 20 GB. See `multimodal show qwen-image-2.1` for available precisions. For conversion and runtime builds, see [Build from source](../build.md#development-builds).
 
 ## Turbo
 
@@ -142,7 +142,7 @@ curl -fsS http://127.0.0.1:8000/v1/images/generations \
 
 BF16 is the default. Turbo uses the text encoder, VAE and tokenizer of Qwen Image 2.1, so beside an installed Qwen Image 2.1 it adds only its transformer: about 14 GB in BF16 or F16, 28 GB in F32, 8 GB in Q8_0 and 4 GB in Q4_K. The other precisions are `qwen-image-2.1-turbo:f32`, `:f16`, `:q8_0` and `:q4_k`. All five run on NVIDIA and AMD GPUs and on x86-64 CPUs, Linux or Windows; a Mac runs `bf16`, `f16`, `q8_0` and `q4_k` with Metal and `q8_0` and `q4_k` on its CPU. `multimodal serve --device cpu` runs them on the processor. On a Windows CPU a 512x512 picture peaked at about 29 GiB of resident memory with BF16, F16 and F32, 23 GiB with `q8_0` and 20 GiB with `q4_k` (the server's peak working set, measured on a 64 GB machine). Turbo is offered on x86-64 Linux (CPU, NVIDIA or AMD), on Macs with Apple silicon, on Windows on the CPU and on Android phones with 16 GB of memory; Arm Linux is not offered.
 
-On an Apple M6 Mac with 16 GB, Metal takes about 4.5 minutes for a 1024x1024 picture in `bf16`, the default, about 7 in `f16`, under 3 in `q8_0` and 2 in `q4_k`. Editing a 1024x1024 picture runs out of Metal memory there, in `bf16` and `f16`; a 512x512 edit in `bf16` works and takes about 9 minutes. On the CPU `q8_0` is the default, about 4 minutes for a 512x512 picture (`q4_k`: 5 minutes); `bf16` does not fit in 16 GB there.
+On an Apple M6 Mac with 16 GB, Metal takes about 4.5 minutes for a 1024x1024 picture in `bf16`, the default, about 7 in `f16`, under 3 in `q8_0` and 2 in `q4_k`. A 512x512 edit in `bf16` takes about 9 minutes. A 1024x1024 edit in `bf16` or `f16` runs out of Metal memory. On the CPU `q8_0` is the default, about 4 minutes for a 512x512 picture (`q4_k`: 5 minutes). CPU `bf16` does not fit in 16 GB.
 
 On a phone the CPU runs `q8_0`, the default there, `q4_k` and `f32`. `bf16` and `f16` run a 16 GB phone out of memory. A
 512x512 picture takes about 10 minutes and 11 GiB with `q8_0` on a Pixel 10 Pro XL, and about 30 minutes and 13 GiB with
