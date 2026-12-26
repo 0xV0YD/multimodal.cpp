@@ -38,6 +38,10 @@
 #include <utility>
 #include <thread>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 namespace vc::media {
 namespace {
 
@@ -112,7 +116,12 @@ ggml_cgraph* build_graph(ggml_backend_t backend, ggml_context* context, ggml_ten
     return graph;
   };
   const bool rocm = std::string_view(ggml_backend_name(backend)).starts_with("ROCm");
+#if defined(__APPLE__) && TARGET_OS_OSX
   const bool narrow = denoiser && std::string_view(ggml_backend_name(backend)).starts_with("MTL");
+#else
+  (void) denoiser;
+  constexpr bool narrow = false;
+#endif
   auto* graph = expand();
   for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
     auto* node = ggml_graph_node(graph, i);

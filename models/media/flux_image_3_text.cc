@@ -23,6 +23,10 @@
 #include <stdexcept>
 #include <string>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 namespace vc::media {
 namespace {
 
@@ -117,12 +121,14 @@ struct FluxImage3Text::Model {
     // after the layer runs, so the encoder never holds more than one layer (the weights are read once per prompt).
     // Prompt upsampling reads every layer per token, so it keeps the pages until the caption is done.
     mapped_layers = stream_device && ggml_backend_dev_type(ggml_backend_get_device(stream_device)) == GGML_BACKEND_DEVICE_TYPE_CPU;
-    // Metal's memory is the host's, so a copy of the weights there would save none: each streamed layer is copied
+#if defined(__APPLE__) && TARGET_OS_OSX
+    // On macOS, Metal uses host memory: each streamed layer is copied
     // straight from the file's pages. The prompt upsampler reads the layers on `device`, which needs its own copy.
     if (stream_device && !pin_weights && !upsampler && gguf(checkpoint)) {
       auto* registry = ggml_backend_dev_backend_reg(ggml_backend_get_device(stream_device));
       file_layers = registry && std::string_view(ggml_backend_reg_name(registry)) == "MTL";
     }
+#endif
     // A GGUF whose layer matrices are already block-quantized (Q4_K, Q4_0, Q8_0, ...; vc-gguf-quantize) runs them at
     // their stored type: no widening or requantizing at load, so a mapped CPU stream reads the 4-bit blocks in place.
     prequantized = gguf(checkpoint) && ggml_is_quantized(weights.at(shape.prefix + "layers.0.mlp.up_proj.weight").type);
@@ -322,7 +328,8 @@ struct FluxImage3Text::Model {
         for (auto member : layer_fields) {
           auto* weight = layers[i].*member;
           if (mapped_layers) (working_weights.*member)->data = weight->data;
-          else if (!weight->buffer) ggml_backend_tensor_set(working_weights.*member, weight->data, 0, ggml_nbytes(weight));
+          else if (file_layers && !weight->buffer)
+            ggml_backend_tensor_set(working_weights.*member, weight->data, 0, ggml_nbytes(weight));
           else ggml_backend_tensor_copy(weight, working_weights.*member);
         }
         compute();
