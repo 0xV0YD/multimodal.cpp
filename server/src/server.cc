@@ -50,6 +50,8 @@
 #include <vector>
 
 #if defined(__APPLE__)
+#include <dlfcn.h>
+#include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <TargetConditionals.h>
 #endif
@@ -219,6 +221,7 @@ class HttpSession : public std::enable_shared_from_this<HttpSession> {
   struct FileRequest {
     uint64_t id = 0;
     std::string name, text;
+    json more = json::object();  // a diarizer's turns, and the frame values that were asked for
   };
   std::vector<FileRequest> files_;
   size_t files_left_ = 0;
@@ -1335,11 +1338,21 @@ void HttpSession::deliver_file_done(uint64_t batch, size_t index, int status, js
     return deliver_done(status, std::move(info));
   }
   files_[index].text = info.value("text", "");
+  // A diarizer's text holds the speakers' names alone: who spoke when is in its segments.
+  if (const auto segments = info.find("segments"); segments != info.end() && !segments->empty() && (*segments)[0].contains("speaker"))
+    files_[index].more["segments"] = std::move(*segments);
+  for (const char* key : {"frame_probabilities", "frame_embeddings"})
+    if (info.contains(key)) files_[index].more[key] = std::move(info[key]);
   if (--files_left_) return;
   json transcripts = json::array();
   std::string lines;
-  for (const auto& file : files_) {
-    transcripts.push_back({{"file", file.name}, {"text", file.text}});
+  const bool turns = std::any_of(files_.begin(), files_.end(), [](const auto& file) { return file.more.contains("segments"); });
+  for (auto& file : files_) {
+    json transcript = std::move(file.more);
+    transcript["file"] = file.name;
+    transcript["text"] = file.text;
+    if (turns && !transcript.contains("segments")) transcript["segments"] = json::array();  // a file with no speech
+    transcripts.push_back(std::move(transcript));
     lines += file.text + "\n";
   }
   if (similarity_ && !add_similarity(transcripts)) {
@@ -1693,7 +1706,8 @@ void HttpSession::deliver_done(int status, json info) {
         if (!headers_sent_) begin_stream("text/event-stream");
         json event = {{"type", "transcript.text.done"}, {"text", text}};
         if (info.contains("effective")) event["effective"] = info["effective"];
-        if (info.contains("frame_probabilities")) event["frame_probabilities"] = info["frame_probabilities"];
+        for (const char* key : {"frame_probabilities", "frame_embeddings"})
+          if (info.contains(key)) event[key] = std::move(info[key]);
         if (want_words_ || want_segments_) event["segments"] = std::move(segs);
         if (want_words_ && info.contains("words")) event["words"] = std::move(info["words"]);
         enqueue(chunk("data: " + vc::dump_text(event) + "\n\n"));
@@ -1710,7 +1724,8 @@ void HttpSession::deliver_done(int status, json info) {
         json out = {{"task", "transcribe"}, {"language", info.value("language", "")},
                     {"duration", info.value("duration", audio_s_)}, {"text", text}, {"segments", segs}};
         if (want_words_ && info.contains("words")) out["words"] = info["words"];
-        if (info.contains("frame_probabilities")) out["frame_probabilities"] = info["frame_probabilities"];
+        for (const char* key : {"frame_probabilities", "frame_embeddings"})
+          if (info.contains(key)) out[key] = std::move(info[key]);
         if (info.contains("effective")) out["effective"] = info["effective"];
         body = vc::dump_text(out);
       } else if (asr_format_ == "srt" || asr_format_ == "vtt") {
@@ -1762,7 +1777,9 @@ void HttpSession::deliver_done(int status, json info) {
       } else {
         json out = {{"text", text}};
         // A diarization's text holds the speakers' names alone: the times are in its segments.
-        if (labelled_ || (speaker_ && !segs.empty() && segs[0].contains("speaker"))) out["segments"] = segs;
+        if (labelled_ || (!segs.empty() && segs[0].contains("speaker"))) out["segments"] = segs;
+        for (const char* key : {"frame_probabilities", "frame_embeddings"})
+          if (info.contains(key)) out[key] = std::move(info[key]);
         if (info.contains("effective")) out["effective"] = info["effective"];
         body = vc::dump_text(out);
       }
@@ -2475,6 +2492,37 @@ std::string read_file(const std::string& p) {
   return std::string(std::istreambuf_iterator<char>(f), {});
 }
 
+#if defined(__APPLE__)
+// Starting a model waits for macOS to open the GPU (28 ms on an M6), then for the disk if its file is not in memory.
+// Begin both here, so that they run while the engine's libraries load. Nothing depends on them: without them the engine
+// does the same work later. Join the thread it returns, if there is one, before the process ends.
+std::thread begin_model_start(const json& config) {
+  bool metal = false;
+  for (const auto& engine : config.value("engines", json::object()))
+    metal |= engine.is_object() && engine.value("device_kind", json()) == "metal";
+  std::thread gpu;
+  if (metal) {
+    gpu = std::thread([] {
+      void* framework = dlopen("/System/Library/Frameworks/Metal.framework/Metal", RTLD_LAZY);
+      void* open_gpu = framework ? dlsym(framework, "MTLCreateSystemDefaultDevice") : nullptr;
+      if (open_gpu) reinterpret_cast<void* (*)()>(open_gpu)();  // one object for the whole process, never released
+    });
+  }
+  for (const auto& model : config.value("models", json::array())) {
+    const auto pack = model.is_object() ? model.value("pack", json()) : json();
+    std::error_code error;
+    if (!pack.is_string() || !std::filesystem::is_regular_file(pack.get<std::string>(), error)) continue;
+    const auto size = std::filesystem::file_size(pack.get<std::string>(), error);
+    const int file = open(pack.get<std::string>().c_str(), O_RDONLY | O_CLOEXEC);
+    if (file < 0) continue;
+    radvisory ahead{0, static_cast<int>(std::min<std::uintmax_t>(size, 256 << 20))};
+    fcntl(file, F_RDADVISE, &ahead);
+    close(file);
+  }
+  return gpu;
+}
+#endif
+
 int usage() {
   std::cerr << "usage: multimodal-server (--config models.json | --model NAME [--backend cpu|cuda|rocm|metal|vulkan])\n"
                "  [--check-config] [--host 127.0.0.1] [--port 8000] [--threads 4]\n"
@@ -2606,6 +2654,10 @@ int main(int argc, char** argv) {
     std::cerr << "config: " << e.what() << "\n";
     return 2;
   }
+#if defined(__APPLE__)
+  std::thread opening_gpu;
+  if (cfg.is_object()) opening_gpu = begin_model_start(cfg);
+#endif
   // A file of the package, or of the source tree, next to the binary.
   const auto packaged = [](const std::string& name) -> std::string {
     std::error_code fec;
@@ -2651,6 +2703,9 @@ int main(int argc, char** argv) {
   const int64_t t0 = vc::now_ns();
   std::string err;
   auto host = vc::Host::create(cfg, &err);
+#if defined(__APPLE__)
+  if (opening_gpu.joinable()) opening_gpu.join();  // a start that failed at once would end the process under it
+#endif
   if (!host) {
     vc::log_json({{"level", "error"}, {"event", "start_failed"}, {"error", err}});
     return 1;
