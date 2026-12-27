@@ -16,7 +16,6 @@ GAPS = {
 
 
 
-    ("linux-arm64-cpu", "kitten-tts-2-gguf", "ternary"),
 
 
 
@@ -54,7 +53,6 @@ GAPS = {
     ("macos-arm64-metal", "flux-2-klein-4b", "q3_k"),
     ("macos-arm64-metal", "flux-2-klein-4b", "q2_k"),
 
-    ("macos-arm64-metal", "kitten-tts-2-gguf", "ternary"),
 
 
     ("macos-arm64-metal", "ltx-2.5-distilled", "bf16"),
@@ -98,7 +96,6 @@ GAPS = {
     ("macos-arm64-cpu", "flux-2-klein-4b", "q3_k"),
     ("macos-arm64-cpu", "flux-2-klein-4b", "q2_k"),
 
-    ("macos-arm64-cpu", "kitten-tts-2-gguf", "ternary"),
 
 
     ("macos-arm64-cpu", "ltx-2.5-distilled", "bf16"),
@@ -145,7 +142,6 @@ GAPS = {
     ("android-arm64", "flux-2-klein-4b", "q3_k"),
     ("android-arm64", "flux-2-klein-4b", "q2_k"),
 
-    ("android-arm64", "kitten-tts-2-gguf", "ternary"),
 
     ("android-arm64", "ltx-2.5-distilled", "bf16"),
     ("android-arm64", "ltx-2.5-distilled", "q8_0"),
