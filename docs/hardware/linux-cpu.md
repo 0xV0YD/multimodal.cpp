@@ -33,9 +33,9 @@ The first run downloads Kokoro. Set threads with `--threads N`. See the [CLI ref
 
 ## Models
 
-On x86-64, every catalog model runs on the CPU. For Parakeet and Qwen3-ASR, use the Linux x86-64 CPU package.
+On x86-64, every catalog model runs on the CPU.
 
-A Raspberry Pi 4 (Armv8.0) runs Kokoro, KittenTTS 0.8 and KittenTTS 2 Mini, Nano and Pico. KittenTTS 2 (GGUF), Chatterbox Turbo, OmniVoice, BreezeTTS 2 and Drama3 need a Raspberry Pi 5 or another Armv8.2 CPU with dot-product and FP16. VieNeu V3 Turbo also needs an Armv8.2 CPU with dot-product.
+A Raspberry Pi 4 (Armv8.0) runs Kokoro, KittenTTS 0.8 and KittenTTS 2 Mini, Nano and Pico. KittenTTS 2 (GGUF), Chatterbox Turbo and Turbo cloning, OmniVoice, BreezeTTS 2, Drama3, Parakeet and Qwen3-ASR need a Raspberry Pi 5 or another Armv8.2 CPU with dot-product and FP16. `multimodal` checks the packaged runner's requirements before downloading weights. VieNeu V3 Turbo also needs an Armv8.2 CPU with dot-product.
 
 | Kind | Models |
 |---|---|
