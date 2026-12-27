@@ -525,7 +525,7 @@ int main(int argc, char** argv) {
         auto expected = std::vector<std::string>{};
         if (platform == "linux-x86_64") expected = {"cpu", "cuda", "rocm"};
         if (platform == "linux-arm64") expected = {"cpu", "cuda", "rocm"};
-        if (tag == "f32" && !expected.empty()) expected.pop_back();
+        if (tag == "f32" && platform == "linux-arm64") expected = {"cpu", "cuda"};
         if (platform == "darwin-arm64" && (tag == "q8_0" || tag == "q4_k")) expected = {"cpu", "metal"};
         // Metal streams their layers; on a 16 GB Mac's CPU bf16 and f16 swap but finish.
         if (platform == "darwin-arm64" && (tag == "bf16" || tag == "f16")) expected = {"cpu", "metal"};

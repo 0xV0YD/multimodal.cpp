@@ -102,7 +102,8 @@ Image to image and inpainting take 0.6 GiB more on an RX 7900 XTX, with and with
 `--offload auto` (with `multimodal serve` or `run`) turns offload on when the model does not fit in the card's free memory; a
 size such as `--offload 16GB` turns it on when the model does not fit in that size. The text encoder then stays in system
 memory and passes through the card one layer at a time. The last layers of the transformer are copied in for each picture; on
-Radeon RX 7000 and 9000 cards with up to 24 GB, six of its 30 layers take turns in the memory of one instead. The pictures are the same. It costs
+Radeon RX 7000 and 9000 cards with up to 24 GB, six of its 30 layers take turns in the memory of one instead. F32 can
+use up to 15 shared layers on these cards, depending on the requested size or available memory. The pictures are the same. It costs
 time: on an RTX 4090 a 1024x1024 picture takes about 3.5 s instead of 3.1 s (512x512: 1.1 s instead of 0.8 s), on an
 RX 7900 XTX 7.9 s instead of 7.4 s (512x512: 2.6 s instead of 1.9 s). The weights cross the PCIe link again and again, so
 a slow link costs more: at 3.5 GB/s that card takes 10.1 s (512x512: 8.2 s). It also takes system memory: up to 9.6 GiB on AMD
@@ -118,8 +119,9 @@ there too, about 6 minutes for a 512x512 picture, but need about 19 GiB. A 16 GB
 the memory requirement when a run starts. `f32` is not offered on a Mac's CPU: a run there was stopped after 15 seconds, because its download had left only
 3.2 GiB of disk free and swap was filling it.
 
-A size decides whether to offload and, on a Mac, whether to stream the transformer's main layers. With NVIDIA or AMD
-offload, the server logs when the part kept on the card exceeds the requested size. The CPU ignores the option.
+A size decides whether to offload and, on a Mac, whether to stream the transformer's main layers. For F32 on the Radeon
+cards above, it also guides how many layers take turns. With NVIDIA or AMD offload, the server logs when the part kept
+on the card exceeds the requested size. The CPU ignores the option.
 
 ### On an Android phone
 
@@ -145,4 +147,6 @@ multimodal run z-image 'A red fox in fresh snow at sunrise' --size 512x512 -o fo
 - On a Windows CPU a 512x512 picture peaks at about 25 GiB of resident memory with `bf16` and `f16`, 24 GiB with `q8_0` and
   20 GiB with `q4_k` (the server's peak working set, measured on a 32 GB machine).
 - On Windows, use `--device cpu` for `f32`. The CUDA package includes that CPU runner. On a Mac, `f32` runs on Metal
-  by streaming. `f32` needs more than 24 GB on an NVIDIA GPU and is unavailable on ROCm.
+  by streaming. `f32` needs more than 24 GB on an NVIDIA GPU.
+  With the Linux x86-64 ROCm package on an RX 7900 XTX, use `--offload auto` for `f32`. Default F32 placement on that
+  card needs more than 24 GB of GPU memory.

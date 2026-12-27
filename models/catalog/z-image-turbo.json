@@ -216,11 +216,12 @@
       "backends": [
         "cpu",
         "cuda",
+        "rocm",
         "metal"
       ],
       "default_on": [],
       "cpu_platforms": ["linux-x86_64", "linux-arm64", "windows"],
-      "backend_platforms": {"metal": ["darwin-arm64"], "cuda": ["linux-x86_64", "linux-arm64"]},
+      "backend_platforms": {"metal": ["darwin-arm64"], "cuda": ["linux-x86_64", "linux-arm64"], "rocm": ["linux-x86_64"]},
       "files": [
         "Z-Image-Turbo-GGUF/z-image-turbo-f32.gguf",
         "Z-Image-Turbo-GGUF/z-image-turbo-text-encoder-bf16.gguf",
@@ -262,6 +263,11 @@
             "options": {
               "device": "CPU",
               "threads": "$cpu_limit:half-hardware-16"
+            }
+          },
+          "rocm": {
+            "options": {
+              "device": "ROCm0"
             }
           }
         }
