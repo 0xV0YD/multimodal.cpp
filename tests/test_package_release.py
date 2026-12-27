@@ -169,7 +169,7 @@ with TemporaryDirectory(prefix="mm-only-package-") as tmp:
     prune_catalog(Path(tmp), kokoro)
     assert [path.stem for path in catalog.glob("*.json")] == ["kokoro"]
 
-for only, unknown in (("kokoro,nope", "nope"), ("", "(none)"), ("gguf-asr", "gguf-asr")):
+for only, unknown in (("kokoro,nope", "nope"), ("", "(none)")):
     message = refusal("linux-arm64-cpu", only)
     assert message.startswith(f"unknown runner or model {unknown} for linux-arm64-cpu\nhint: choose from kokoro, "), message
     assert "\nor a model: " in message and "kitten-tts-nano-0.8" in message, message
@@ -188,6 +188,8 @@ assert chosen("linux-x64-cuda", "kitten-tts-2-gguf") == ["ggml-tts", "kitten2", 
 assert chosen("linux-x64-cuda", "kitten-tts-2-gguf:q8_0") == ["ggml-tts", "ggml-tts-cpu"]
 assert chosen("linux-x64-cpu", "kitten-tts-2-gguf") == ["ggml-tts", "kitten2"]
 assert chosen("linux-arm64-cpu", "kitten-tts-2-gguf") == ["ggml-tts", "kitten2"]
+for only in ("gguf-asr", "parakeet:q8_0", "qwen3-asr:q8_0"):
+    assert chosen("linux-arm64-cpu", only) == ["gguf-asr"], only
 assert chosen("windows-x64-cpu", "kokoro,qwen3-asr:q8_0") == ["kokoro", "gguf-asr"]
 phone = [(name, recipe, "cpu") for name, recipe in platforms["android-arm64"].items()]
 assert chosen("android-arm64", "qwen3-tts-base", phone) == ["qwen-tts"]
