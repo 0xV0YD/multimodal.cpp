@@ -114,8 +114,8 @@ also stream the transformer's main layers from the file: a picture takes about 2
 about 4 minutes with `f32`, a 33 GB download.
 
 On the CPU (`--device cpu`) `q8_0` is also the default, about 3.5 minutes for a 512x512 picture. `bf16` and `f16` run
-there too, about 6 minutes for a 512x512 picture, but need about 19 GiB: a 16 GB Mac swaps, and says so when a run
-starts. `f32` is not offered on a Mac's CPU: a run there was stopped after 15 seconds, because its download had left only
+there too, about 6 minutes for a 512x512 picture, but need about 19 GiB. A 16 GB Mac swaps, and the CLI warns about
+the memory requirement when a run starts. `f32` is not offered on a Mac's CPU: a run there was stopped after 15 seconds, because its download had left only
 3.2 GiB of disk free and swap was filling it.
 
 A size decides whether to offload and, on a Mac, whether to stream the transformer's main layers. With NVIDIA or AMD
