@@ -144,6 +144,9 @@ jobs:
             ggml_options: >-
               -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON -DGGML_BACKEND_DL=ON -DGGML_LLAMAFILE=ON
               -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+            # WeSpeaker's NEON kernels are on in Android builds only, which no job here makes: mm_wespeaker_test compares
+            # them with ggml on this one.
+            cohere_options: -DMM_WESPEAKER_NEON=ON
           - name: macos-arm64
             runner: macos-15
             jobs: 3
@@ -229,8 +232,7 @@ jobs:
       - name: Configure and build the Cohere runner
         run: |
           if [[ $RUNNER_OS == Windows ]]; then preset=windows-cohere-cpu; config=(--config Release); else preset=cpu; config=(); fi
-          models='stub;cohere_asr;moonshine_asr;ast_audioset;nemotron_asr'
-          if [[ $RUNNER_OS != macOS ]]; then models+=';wespeaker;nemotron_diar'; fi
+          models='stub;cohere_asr;moonshine_asr;ast_audioset;nemotron_asr;wespeaker;nemotron_diar'
           cmake --preset "$preset" -B build/cohere -DMM_MODELS="$models" -DCMAKE_PREFIX_PATH="$PWD/build/ggml-sdk" \
             ${{ matrix.cohere_options }}
           cmake --build build/cohere "${config[@]}" --parallel ${{ matrix.jobs }}
