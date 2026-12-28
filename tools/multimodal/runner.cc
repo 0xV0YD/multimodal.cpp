@@ -195,6 +195,15 @@ RunOptions runner_launch_options(const fs::path& binary, const std::string& runn
         result.environment.emplace("KMP_BLOCKTIME", "0");
         result.environment.emplace("OMP_WAIT_POLICY", "PASSIVE");
     }
+#elif defined(__ANDROID__)
+    // LLVM OpenMP busy-waits 200 ms by default, and on a Galaxy S25 a one-shot request could take several times longer.
+    // Inferred (traced only in a depth test program): waiting threads hold the cores that the threads they wait for
+    // are queued on. Only runners timed on the phone are listed; cohere-asr got slower with 1 ms (Moonshine, 14%).
+    const bool short_wait = cpu_speech && (runner == "gguf-asr" || runner == "whisper" || runner == "kitten-tts" ||
+                                           runner == "kokoro");
+    if (short_wait && !std::getenv("KMP_BLOCKTIME") && !std::getenv("OMP_WAIT_POLICY")) {
+        result.environment.emplace("KMP_BLOCKTIME", "1");
+    }
 #endif
     result.environment["ED_LTX_STUCK_EXIT"] = std::to_string(runner_stuck_exit);
     if (runner == "gguf-asr" && options.backend == "cuda") {
