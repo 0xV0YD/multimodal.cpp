@@ -4,6 +4,7 @@ from argparse import Namespace
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import sys
@@ -525,6 +526,22 @@ with TemporaryDirectory(prefix="mm-windows-archives-") as tmp:
         if not only:
             assert app[f"{prefix}indic/multimodal-server.exe"] == b"cpu"
 
+
+# A CUDA or ROCm ggml built without tools/ggml_cuda_report_failure.patch ends the server when the card is full.
+gpu_ggml = ("GGML_CUDA=ON", "GGML_HIP=ON", "ENGINE_ENABLE_CUDA=ON", "ENGINE_ENABLE_HIP=ON")
+assert "ggml_cuda_report_failure" in (ROOT / "tools/package_release.py").read_text(encoding="utf-8")  # the shared ggml
+for platform, runners in platforms.items():
+    for name, recipe in runners.items():
+        steps = " ".join(arg for command in recipe.get("sdk", []) for arg in command)
+        scripts = [ROOT / "tools" / script for script in re.findall(r"build_\w+\.(?:sh|ps1)", steps)]
+        steps += "".join(script.read_text(encoding="utf-8") for script in scripts if script.is_file())
+        assert not any(flag in steps for flag in gpu_ggml) or "ggml_cuda_report_failure" in steps, \
+            f"{platform} {name} builds a GPU ggml without the out-of-memory patch"
+
+# The out-of-memory patch fails a graph on CUDA's own message, so a patch that raises any other one ends the runner again.
+for patch in (ROOT / "tools").glob("*.patch"):
+    assert not re.search(r"^\+.*\bggml_cuda_error\(", patch.read_text(encoding="utf-8", errors="replace"), re.M), \
+        f"{patch.name}: raise out of memory with CUDA_CHECK(cudaErrorMemoryAllocation), not a message of its own"
 
 # The build page lists every runner.
 page = (ROOT / "docs/build.md").read_text(encoding="utf-8")
