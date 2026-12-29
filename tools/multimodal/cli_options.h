@@ -32,7 +32,7 @@ struct CliOptions {
   int threads = 0;
   int count = 1;  // run -n: how many images
   bool help = false, json = false, quiet = false, verbose = false, all = false, stream = false, play = false, no_ui = false,
-       list_mics = false;
+       list_mics = false, yes = false;  // yes: download without asking
   std::vector<Assignment> params, inputs;
   std::vector<std::string> more;  // recordings after the first one
   std::string listed_path;  // the file that a list named, when the upload is a copy of it
@@ -49,6 +49,8 @@ struct Device {
   std::string visible{};
   // Why the CPU was chosen on a computer whose GPU cannot run the model, or "".
   std::string cpu_reason{};
+  // --offload streams weights from system memory, and removal is not about this card: both take the published default.
+  bool keep_default = false;
 };
 
 // A GPU or the processor of this computer, which a request or the page can choose.
@@ -80,13 +82,25 @@ double default_max_memory(const std::string& requested);
 json offload_value(const std::string& value);
 // --text-encoder and the text_encoder request field: the precision with that text encoder, or an error naming them.
 const Precision& select_text_encoder(const Model& model, const Precision& precision, const std::string& name);
+// Without a precision, the model's default, or a smaller verified one when the default does not fit the GPU: `why`
+// then says which figures decided it.
 const Precision& select_precision(const Model& model, std::string_view precision, const Device& device,
-                                  std::string_view display_id = {});
+                                  std::string_view display_id = {}, std::string* why = nullptr);
+// Reads the card's free memory now, for select_precision() to use for the rest of this process.
+void note_free_memory(const Device& device);
+// What to do about an NVIDIA ("cuda") or AMD ("rocm") GPU that is in this computer and has no working driver. "" when the
+// driver works, when there is no such GPU, and off Linux.
+std::string driver_fix(const std::string& backend);
+// A line about this computer's GPU: the CPU package does not use it (and what to run), or nvidia-smi fails or does not
+// answer with the driver loaded. "" when there is nothing to say.
+std::string gpu_note();
+bool in_a_container();  // Docker or Podman, on Linux
 // --device iphone: a CPU-only precision of a model that has Metal precisions has no runner in the iPhone app.
 void check_phone_precision(const Model& model, const Precision& precision, const Device& device,
                            std::string_view display_id);
 void check_architecture(const Model& model, const Precision& precision, const Device& device,
-                        std::string_view display_id);
+                        std::string_view display_id,
+                        bool running = true);  // false: only downloading, which needs no driver
 // A runner on the iPhone that ran out of memory (std::bad_alloc, a failed allocation or mapping, or iOS stopping the
 // app at its memory limit) becomes one clear error: what the model needs, what the app may use, and smaller precisions.
 std::optional<RunnerError> phone_memory_error(const RunnerError& error, const Model& model, const Precision& precision,

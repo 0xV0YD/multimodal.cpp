@@ -111,7 +111,8 @@ constexpr std::string_view help =
     "  --text-encoder NAME                    (also pull and serve; names in: multimodal show <model>)\n"
     "  --seed N   --steps N   --size WxH      --threads N\n"
     "  --voice NAME        --language CODE    --instructions TEXT    --speed N\n"
-    "  --stream            --play             -o FILE|-          -n IMAGES\n\n"
+    "  --stream            --play             -o FILE|-          -n IMAGES\n"
+    "  -y, --yes                              (also pull: download without asking)\n\n"
     "Listen options (also --set, --language, --device):\n"
     "  --mic NAME          --list-mics\n\n"
     "Serve options (ps and stop take --host and --port):\n"
@@ -122,11 +123,46 @@ constexpr std::string_view help =
     "Output options: --json  -v, --verbose  -q, --quiet\n"
     "Other: -h, --help  --version\n";
 
+constexpr std::string_view getting_started =
+    "multimodal makes speech, transcripts, images and video on this computer. Start with one of these:\n\n"
+    "  multimodal run kokoro \"Hello\" -o hello.wav       text to speech\n"
+    "  multimodal run whisper-turbo hello.wav           speech to text\n"
+    "  multimodal run flux \"A red kite\" -o kite.png     an image\n"
+    "  multimodal serve                                 an HTTP API and a web page\n"
+    "  multimodal list --all                            every model\n"
+    "  multimodal --help                                every command\n\n"
+    "A model downloads the first time you use it.\n";
+
+// A download of this size or more waits for the yes of a person at a shell.
+constexpr std::uintmax_t ask_above = 20'000'000'000;
+
+// A yes from the person at the terminal. Ctrl-C ends the program here: the handler that lets a run finish would leave
+// the read waiting.
+bool confirmed(std::string_view question) {
+  std::cerr << question << " [y/N] " << std::flush;
+  const auto previous = std::signal(SIGINT, SIG_DFL);
+  std::cin.clear();
+  std::string answer;
+  std::getline(std::cin, answer);
+  std::signal(SIGINT, previous);
+  return answer == "y" || answer == "Y" || answer == "yes";
+}
+
 bool terminal(FILE* file) {
 #ifdef _WIN32
   return _isatty(_fileno(file)) != 0;
 #else
   return isatty(fileno(file)) != 0;
+#endif
+}
+
+// A person typed this command: it leads its terminal's foreground job. Not so in a script, under timeout or make, or
+// with &. A container may have a terminal that nobody types into (docker run -t without -i), and Windows cannot tell.
+bool typed_at_a_shell() {
+#ifdef _WIN32
+  return false;
+#else
+  return getpid() != 1 && getpgrp() == getpid() && tcgetpgrp(STDIN_FILENO) == getpid() && !in_a_container();
 #endif
 }
 
@@ -491,11 +527,15 @@ int run_model(const Catalog& catalog, const CliOptions& options, const fs::path&
     else std::cout << render_show(*model);
     return 0;
   }
-  const auto device = select_device(options.device, model, tag, options.text_encoder);
+  auto device = select_device(options.device, model, tag, options.text_encoder);
+  // rm names what was published as the default, not what this card would be given.
+  device.keep_default = options.command == "rm" || (!options.offload.empty() && options.offload != "none");
   // rm with an explicit precision removes it whichever device it was pulled for.
   const auto cached = options.command == "rm" && !tag.empty() ? model->precisions.find(std::string(tag))
                                                               : model->precisions.end();
-  const auto& listed = cached != model->precisions.end() ? cached->second : select_precision(*model, tag, device, id);
+  std::string picked;  // why it is not the model's default precision
+  const auto& listed = cached != model->precisions.end() ? cached->second
+                                                         : select_precision(*model, tag, device, id, &picked);
   const auto& precision = select_text_encoder(*model, listed, options.command == "rm" ? "" : options.text_encoder);
   const auto label = model->id + ":" + precision.tag;
   const auto key = model->id + "--" + precision.tag;
@@ -527,7 +567,12 @@ int run_model(const Catalog& catalog, const CliOptions& options, const fs::path&
     return 0;
   }
 
-  check_architecture(*model, precision, device, id);
+  check_architecture(*model, precision, device, id, options.command != "pull");
+  if (options.command == "pull" && device.phone.empty()) {
+    if (const auto fix = driver_fix(device.backend); !fix.empty())
+      std::cerr << "warning: the " << (device.backend == "cuda" ? "NVIDIA" : "AMD")
+                << " GPU here has no working driver. To run the model, " << fix << '\n';
+  }
   if (show_stages && !device.cpu_reason.empty()) std::cerr << "note     " << label << " runs on the CPU: " << device.cpu_reason << '\n';
   // A `multimodal serve` on this computer keeps models loaded between commands, so `run` sends its work there.
   // --verbose shows this command's own model log, and a phone takes its model from the command that started it.
@@ -714,6 +759,11 @@ int run_model(const Catalog& catalog, const CliOptions& options, const fs::path&
     offload = offload_value(options.offload);
   }
 
+  if (show_stages && !picked.empty()) std::cerr << "note     picked " << label << ": " << picked << '\n';
+  if (show_stages && (device.backend == "cuda" || (options.device.empty() && device.backend == "cpu"))) {
+    if (const auto note = gpu_note(); !note.empty())
+      std::cerr << "note     " << note << (device.backend == "cpu" ? " (--device cpu hides this)" : "") << '\n';
+  }
   // Before anything large is downloaded. A server's model takes a card's memory, so a card is not judged then; main
   // memory is this computer's either way.
   const bool card = device.backend == "cuda" || device.backend == "rocm";
@@ -749,6 +799,17 @@ int run_model(const Catalog& catalog, const CliOptions& options, const fs::path&
   download.reuse_verification = options.command == "run" || listening;
   download.interrupted = interrupted;
   download.offline = std::getenv("MULTIMODAL_MCP_CALL");
+  // The size before anything starts, on a terminal. Only a person at a shell is asked; others go ahead.
+  if (progress && !download.offline && !needs_conversion(*model, precision)) {
+    auto missing = precision.files;
+    std::erase_if(missing, [&](const auto& file) { return files_cached(model_files, {file}); });
+    if (const auto size = download_size(missing)) {
+      std::cerr << "download " << label << "  " << format_size(size) << '\n';
+      if (size >= ask_above && !options.yes && typed_at_a_shell() && !confirmed("Download it?"))
+        throw CliError(1, "nothing was downloaded",
+                       "answer y to download, or look for a smaller precision with: multimodal show " + model->id);
+    }
+  }
   // Converted models run from the copied pack; their release entries (e.g. an archive the converter unpacks) are not
   // needed and would need the network.
   const auto pull = needs_conversion(*model, precision) ? PullResult{}
@@ -1364,6 +1425,10 @@ int main(int argc, char** argv) {
   try {
     if (argc == 2 && std::string_view(argv[1]) == "--check-cuda-runtime")
       return check_cuda_runtime() ? 0 : 1;
+    if (argc < 2) {
+      std::cerr << getting_started;
+      return 1;
+    }
     const auto options = parse_cli(argc, argv);
     if (options.help) {
       std::cout << help;
