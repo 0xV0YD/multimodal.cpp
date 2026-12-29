@@ -488,12 +488,16 @@ async function records(mode, work, signal) {
   signal?.throwIfAborted();
   if (!db) throw Error("no storage");
   return new Promise((done, fail) => {
-    const change = db.transaction(["takes", "sounds"], mode), result = work(change.objectStore("takes"), change.objectStore("sounds"));
+    const change = db.transaction(["takes", "sounds"], mode);
     const abort = () => {
       try { change.abort(); } catch (error) {
         if (error.name !== "InvalidStateError") throw error;
       }
     };
+    // A synchronous failure (e.g. uncloneable metadata) must also roll back earlier requests.
+    let result;
+    try { result = work(change.objectStore("takes"), change.objectStore("sounds")); }
+    catch (error) { abort(); throw error; }
     const detach = () => signal?.removeEventListener("abort", abort);
     signal?.addEventListener("abort", abort, {once: true});
     change.oncomplete = () => { detach(); done(result?.result); };
@@ -504,10 +508,11 @@ async function records(mode, work, signal) {
 async function erase(gone, more) {
   const stay = [];
   await records("readwrite", (takes, sounds) => {
+    // In private WebKit a refused Blob write can stall the next transaction unless it comes first.
+    more?.(takes, sounds);
     for (const t of gone) takes.get(t.id).onsuccess = ({target: {result}}) => {
       if (result?.star && !t.star) stay.push(t); else { takes.delete(t.id); sounds.delete(t.id); }
     };
-    more?.(takes, sounds);
   });
   if (!stay.length) return;
   for (const t of stay) t.star = true;
@@ -556,7 +561,7 @@ async function keep(take, sound) {
   S.takes = S.takes.filter(t => !old.includes(t));
   for (const t of old) row(t)?.remove();
   try {
-    await erase(old, (takes, sounds) => { takes.put(take); sounds.put(sound, take.id); });
+    await erase(old, (takes, sounds) => { sounds.put(sound, take.id); takes.put(take); });
   } catch { unsaved.set(take.id, sound); note("The browser could not keep this result. Save it if you need it."); }
 }
 const soundOf = async take => take.lineEdit ? editableSound(take) : unsaved.get(take.id) ?? await records("readonly", (_, sounds) => sounds.get(take.id));
