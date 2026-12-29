@@ -827,7 +827,7 @@ int main(int argc, char** argv) {
     for (const auto* id : {"kitten-tts-nano-0.8", "kitten-tts-micro-0.8", "kitten-tts-mini-0.8"})
       require(find(catalog, id).precisions.contains("int8") && mm::default_precision(find(catalog, id), "cpu") == "f32",
               std::string(id) + " should offer int8 and default to f32");
-    // Each backend's Mithi runner reads its own pack and Python environment, so the printed command must build that one.
+    // Each backend's Mithi runner reads its own pack, so the printed command must build that one.
     {
       const auto& mithi = find(catalog, "mithi").precisions.at("f32");
 #ifdef _WIN32
@@ -836,24 +836,36 @@ int main(int argc, char** argv) {
       for (const std::string backend : {"cpu", "cuda", "rocm"}) {
         const auto hint = mm::conversion_hint(mithi, backend, "converted");
         require(hint.find("get_model.py mithi --backend " + backend + ";") != std::string::npos &&
-                    hint.find(backend == "cpu" ? "mithi-cpu-runtime" : "mithi-" + backend) != std::string::npos,
+                    hint.find(".setup") == std::string::npos,  // nothing but the pack: it runs without Python
                 "Mithi's setup command does not match " + backend);
       }
       require(mm::render_show(find(catalog, "mithi")).find("$backend") == std::string::npos,
               "Mithi show printed a placeholder");
     }
-    // Android's Mithi reads its own pack: the printed command builds that one, with no Python environment to copy.
+    // Android's Mithi reads its own pack: the printed command builds that one.
     {
       mm::override_cpu_platform("android-arm64");
       const auto there = mm::Catalog::load(argv[1]);
       const auto hint = mm::conversion_hint(find(there, "mithi").precisions.at("f32"), "cpu", "converted");
       mm::override_cpu_platform("");
-      require(hint.find("get_model.py mithi --backend android;") != std::string::npos &&
-                  hint.find("mithi-cpu-runtime") == std::string::npos,
+      require(hint.find("get_model.py mithi --backend android;") != std::string::npos,
               "Mithi's setup command does not match Android");
     }
-    // Mithi starts its Python front end from "$file:../../.setup/mithi-cpu-runtime/bin/python". A Windows environment
-    // keeps the interpreter at Scripts/python.exe, so the config must point there when bin/python is missing.
+    // A pack from before the native text front end (a Python helper under frontend/) is not converted: pull prints the
+    // preparation command and the folder the CLI reads.
+    {
+      const auto root = std::filesystem::temp_directory_path() / "mm_catalog_test_mithi_pack";
+      std::filesystem::remove_all(root);
+      std::filesystem::create_directories(root / "frontend" / "assets");
+      const auto& mithi = find(catalog, "mithi").precisions.at("f32");
+      require(!mm::converted(mithi, "cpu", root), "an old Mithi pack should not count as converted");
+      std::filesystem::create_directories(root / "fe_assets");
+      require(mm::converted(mithi, "cpu", root), "a Mithi pack with its front-end data should count as converted");
+      std::filesystem::remove_all(root);
+    }
+    // An entry may start a program from "$file:../../.setup/NAME/bin/python" (no shipped one does since Mithi's
+    // front end is native). A Windows environment keeps the interpreter at Scripts/python.exe, so the config must point
+    // there when bin/python is missing.
     {
       const auto root = std::filesystem::temp_directory_path() / "mm_catalog_test_mithi_python";
       const auto pack = root / "models" / "mithi";
@@ -861,8 +873,11 @@ int main(int argc, char** argv) {
       std::filesystem::remove_all(root);
       std::filesystem::create_directories(pack);
       const auto& mithi = find(catalog, "mithi");
+      auto with_environment = mithi.precisions.at("f32");
+      with_environment.server_config["options"] = {
+          {"helper_python", "$file:../../.setup/mithi-cpu-runtime/bin/python"}};
       const auto helper = [&] {
-        return std::filesystem::path(mm::runner_config(mithi, mithi.precisions.at("f32"), "cpu", pack)
+        return std::filesystem::path(mm::runner_config(mithi, with_environment, "cpu", pack)
                                          .at("models").at(0).at("options").at("helper_python").get<std::string>());
       };
       require(helper() == (environment / "bin" / "python").lexically_normal(), "Mithi without an environment");
