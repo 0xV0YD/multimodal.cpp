@@ -558,11 +558,12 @@ std::string numeric_error(const Param& param, double value) {
 }
 
 // The three names nearest to a mistyped one: those that start with it, then the fewest edits, ignoring case.
+std::string lower(std::string text) {
+  for (auto& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return text;
+}
+
 std::vector<std::string> closest_names(const std::vector<std::string>& names, const std::string& wanted) {
-  const auto lower = [](std::string text) {
-    for (auto& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-  };
   const auto typed = lower(wanted);
   std::vector<std::pair<std::size_t, std::string>> scored;
   for (const auto& name : names) {
@@ -1092,7 +1093,19 @@ json load_options(const Model& model, const json& request) {
   return options;
 }
 
-std::string validate_request(const Model& model, json& params, const json& inputs,
+void use_listed_voice(const Model& model, json& params, const Precision* precision) {
+  const auto voice = params.find("voice");
+  const auto param = model.params.find("voice");
+  if (voice == params.end() || !voice->is_string() || param == model.params.end()) return;
+  const auto& voices = precision && !precision->voices.empty() ? precision->voices : param->second.values;
+  const auto wanted = voice->get<std::string>();
+  if (contains(voices, wanted)) return;
+  const auto typed = lower(wanted);
+  const auto found = std::find_if(voices.begin(), voices.end(), [&](const auto& name) { return lower(name) == typed; });
+  if (found != voices.end()) *voice = *found;
+}
+
+std::string validate_request(const Model& model, const json& params, const json& inputs,
                              std::string_view task, const Precision* precision) {
   if (task.empty() && !model.tasks.empty()) task = model.tasks.front();
   if (!task.empty() && !contains(model.tasks, task))
@@ -1100,35 +1113,13 @@ std::string validate_request(const Model& model, json& params, const json& input
         ". Valid tasks: " + join(model.tasks);
   if (!params.is_object() && !params.is_null()) return "parameters must be an object";
   if (!inputs.is_object() && !inputs.is_null()) return "inputs must be an object";
-  for (auto& [key, value] : params.items()) {
+  for (const auto& [key, value] : params.items()) {
     const auto found = model.params.find(key);
     if (found == model.params.end()) {
       std::vector<std::string> names;
       for (const auto& [name, param] : model.params) names.push_back(name);
       return "unknown --set key '" + key + "' for " + model.id +
           ". Valid keys: " + (names.empty() ? "none" : join(names));
-    }
-    if (key == "voice" && value.is_string()) {
-      const auto& supported_voices =
-          precision && !precision->voices.empty()
-              ? precision->voices
-              : found->second.values;
-      std::string lowercase_value = value.get<std::string>();
-      std::transform(lowercase_value.begin(), lowercase_value.end(), lowercase_value.begin(),
-          [](unsigned char c) {
-            return static_cast<char>(std::tolower(c));
-          });
-      for (const auto& stored_voice : supported_voices) {
-        std::string lowercase_stored_voice = stored_voice;
-        std::transform(lowercase_stored_voice.begin(), lowercase_stored_voice.end(), lowercase_stored_voice.begin(),
-            [](unsigned char c) {
-              return static_cast<char>(std::tolower(c));
-            });
-        if (lowercase_stored_voice == lowercase_value) {
-          value = stored_voice;
-          break;
-        }
-      }
     }
     const auto error = validate_param(model, found->second, value, precision);
     if (!error.empty()) return error;
@@ -1171,12 +1162,6 @@ std::string validate_request(const Model& model, json& params, const json& input
     }
   }
   return {};
-}
-
-std::string validate_request(const Model& model, const json& params, const json& inputs,
-                             std::string_view task, const Precision* precision) {
-  auto mutable_params = params;
-  return validate_request(model, mutable_params, inputs, task, precision);
 }
 
 std::string render_list(const Catalog& catalog, const std::vector<std::string>& pulled, bool show_all,

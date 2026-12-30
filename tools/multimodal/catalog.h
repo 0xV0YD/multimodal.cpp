@@ -156,10 +156,9 @@ std::string param_name(const Model&, std::string_view name);
 void set_threads(json& model_config, int threads);
 // Of a request's settings those that the catalog marks with "load": options for the runner that it starts.
 json load_options(const Model&, const json& request);
-std::string validate_request(const Model&, json& params, const json& inputs,
-                             std::string_view task, const Precision* precision = nullptr);
 std::string validate_request(const Model&, const json& params, const json& inputs,
                              std::string_view task, const Precision* precision = nullptr);
+void use_listed_voice(const Model&, json& params, const Precision* precision = nullptr);
 
 // Pulled entries may be model IDs or model:precision pairs.
 std::string render_list(const Catalog&, const std::vector<std::string>& pulled = {}, bool show_all = false,
