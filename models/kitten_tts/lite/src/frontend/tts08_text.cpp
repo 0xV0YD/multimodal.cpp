@@ -328,7 +328,7 @@ std::string g(const Regex::Match& m, const U& s, int i) { return u32_to_utf8(m.g
 }  // namespace
 
 Normalizer08::Normalizer08() {
-    kt_numbers::spoken_numbers("1", {"eh", "eh em"});  // compiles its patterns now, not on the first request
+    kt_numbers::spoken_numbers("1/2", {"eh", "eh em"});  // compiles its patterns now, not on the first request
     auto add = [this](const char* pat, bool icase, Repl fn, bool strip_after = false) {
         rules_.push_back(Rule{Regex(pat, icase), std::move(fn), strip_after});
     };
@@ -416,6 +416,21 @@ Normalizer08::Normalizer08() {
             }
             return result;
         });
+    // expand_fractions. Unlike the Python package, "1/2" is also read here, before the rules that would read "1/2 Hz"
+    // as 1/ and "2 Hz". Other pairs wait for their place in the package's order: "50/60 Hz" keeps its unit.
+    static constexpr const char* kFraction = R"re(\b(\d+)\s*/\s*(\d+)\b)re";
+    const auto fraction = [](bool any) {
+        return [any](const Regex::Match& m, const U& s) {
+            Int num = py_int(m.group(s, 1)), den = py_int(m.group(s, 2));
+            if (den.d == "0" || !(any || kt_numbers::is_fraction(num.d, den.d))) return g(m, s, 0);
+            std::string nw = number_to_words(num), dw;
+            if (den.d == "2") dw = num.d == "1" ? "half" : "halves";
+            else if (den.d == "4") dw = num.d == "1" ? "quarter" : "quarters";
+            else { dw = ordinal_words(den); if (num.d != "1") dw += "s"; }
+            return nw + " " + dw;
+        };
+    };
+    add(kFraction, false, fraction(false));
     // expand_percentages
     add(R"re((-?[\d,]+(?:\.\d+)?)\s*%)re", false, [](const Regex::Match& m, const U& s) {
         U raw = remove_commas(m.group(s, 1));
@@ -475,16 +490,7 @@ Normalizer08::Normalizer08() {
         std::string num = contains(raw, U'.') ? float_to_words(raw) : number_to_words(py_int(raw));
         return num + " " + scale;
     });
-    // expand_fractions
-    add(R"re(\b(\d+)\s*/\s*(\d+)\b)re", false, [](const Regex::Match& m, const U& s) {
-        Int num = py_int(m.group(s, 1)), den = py_int(m.group(s, 2));
-        if (den.d == "0") return g(m, s, 0);
-        std::string nw = number_to_words(num), dw;
-        if (den.d == "2") dw = num.d == "1" ? "half" : "halves";
-        else if (den.d == "4") dw = num.d == "1" ? "quarter" : "quarters";
-        else { dw = ordinal_words(den); if (num.d != "1") dw += "s"; }
-        return nw + " " + dw;
-    });
+    add(kFraction, false, fraction(true));  // expand_fractions
     // expand_decades
     add(R"re(\b(\d{1,3})0s\b)re", false, [](const Regex::Match& m, const U& s) {
         static const char* const dec[] = {"hundreds", "tens", "twenties", "thirties", "forties",
@@ -543,7 +549,7 @@ U Normalizer08::normalize(const U& in) const {
         if (sub(r.re, r.fn, text, tmp)) text.swap(tmp);
         if (r.strip_after) strip_in_place(text);
         // "eh" is the letter A by name; "am" would be read as the word.
-        if (r.then_numbers && std::any_of(text.begin(), text.end(), [](char32_t c) { return c >= '0' && c <= '9'; }))
+        if (r.then_numbers)
             text = utf8_to_u32(kt_numbers::spoken_numbers(u32_to_utf8(text), {"eh", "eh em"}));
     }
     for (auto& c : text) c = cp_lower(c);  // to_lowercase
