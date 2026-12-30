@@ -65,7 +65,7 @@ Then open <http://localhost:3000>. `host.docker.internal` is what your computer 
 -e AUDIO_STT_MODEL=kitten-asr-tiny
 ```
 
-For the macOS TTS test, Open WebUI's Audio settings used the OpenAI-compatible engine with API base URL `http://host.docker.internal:18000/v1`, model `kokoro`, and voice `af_heart`. The Read Aloud control successfully played the generated audio in the browser.
+For the macOS transcription test, Open WebUI used the Moonshine model `moonshine-streaming-tiny:f32` through the OpenAI-compatible API. The KittenASR example above remains available as an alternative. For the macOS TTS test, Open WebUI's Audio settings used the OpenAI-compatible engine with API base URL `http://host.docker.internal:18000/v1`, model `kokoro`, and voice `af_heart`. The Read Aloud control successfully played the generated audio in the browser.
 
 Open WebUI saves these on its first start and ignores them later, even in a new container that keeps the `open-webui` volume. After the first start, or if you already run Open WebUI in Docker, enter the addresses and model names in its admin panel instead, under Audio and Images. An app that connects this way can use models, but cannot download or delete them or use your saved voices.
 
