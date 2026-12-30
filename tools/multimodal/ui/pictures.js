@@ -102,35 +102,49 @@ export function drawRefs(m) {
   }).join("");
 }
 const drawn = blob => createImageBitmap(blob).catch(() => { throw {message: "That file could not be read as a picture.", hint: "Try a PNG, JPEG or WebP file."}; });
+// In a single-file slot the last choice wins, even if an older file finishes decoding later.
+const latest = new WeakMap();
+let selection = 0;
 // With no role, the first free place takes the file.
-export async function addRefs(files, role) {
-  const {kind} = S, at = S[kind], m = S.manifests[at.model];
+export async function addRefs(files, role, order = ++selection) {
+  const {kind} = S, at = S[kind], {refs} = at, m = S.manifests[at.model];
+  let stale = () => false;
   at.problem = null;
   resetPreview(kind);
   try {
     for (const file of files) {
+      if (at.refs !== refs) return; // a saved picture restored a different form
       const sound = /^(audio|video)\//.test(file.type), fits = roles(m).filter(([, input]) => isSound(input) === sound);
       // A mask goes only where it was put: another picture replaces the first one.
       const to = role ?? (fits.find(([name, input]) => name !== "mask" && (at.refs[name]?.length ?? 0) < (input.max_items ?? 1)) ?? fits[0])?.[0];
       if (!to) throw {message: "This model cannot use that file.", hint: "Choose another model, or continue without it."};
       const most = m.inputs[to].max_items ?? 1, ref = {name: file.name || "Picture", blob: file};
-      if (isSound(m.inputs[to])) await decode(file, 48000).catch(() => { throw {message: "That file could not be read as sound.", hint: "Try a WAV or MP3 file."}; });
-      else {
-        const {width, height} = await drawn(file);
-        if (!pictured(kind)) takeShape(m, width / height);
+      const list = at.refs[to] ??= [];
+      if (most === 1 && latest.get(list) > order) continue;
+      if (most === 1) latest.set(list, order);
+      stale = () => at.refs[to] !== list || (most === 1 && latest.get(list) !== order);
+      if (isSound(m.inputs[to])) {
+        await decode(file, 48000).catch(() => { throw {message: "That file could not be read as sound.", hint: "Try a WAV or MP3 file."}; });
+        if (stale()) continue;
+      } else {
+        const image = await drawn(file), ratio = image.width / image.height;
+        image.close?.();
+        if (stale()) continue;
         // A picture made here, worked from with the seed that made it, comes out almost unchanged.
         const seed = S.values[m.id]?.seed; // text when typed, a number when restored
-        if (kind === "image" && seed >= 0 && seed !== "" && (await settingsIn(file).catch(() => null))?.settings?.seed === Number(seed)) {
+        const saved = kind === "image" && seed >= 0 && seed !== "" && await settingsIn(file).catch(() => null);
+        if (stale()) continue;
+        if (!pictured(kind)) takeShape(m, ratio);
+        if (saved?.settings?.seed === Number(seed) && S.values[m.id]?.seed === seed) {
           delete S.values[m.id].seed;
           note("Seed cleared, so that the picture can change.");
         }
         ref.url = URL.createObjectURL(file);
       }
-      const list = at.refs[to] ??= [];
       if (list.length >= most) unref(kind, to, most - 1);
       list.push(ref);
     }
-  } catch (error) { at.problem = error.message ? error : {message: String(error), hint: ""}; }
+  } catch (error) { if (!stale()) at.problem = error.message ? error : {message: String(error), hint: ""}; }
   if (S.kind === kind) drawBox();
 }
 // A picture made here carries its model, prompt and settings: a PNG text chunk named multimodal.
@@ -143,10 +157,19 @@ async function settingsIn(file) {
 // Dropped or chosen while the box holds no words and no pictures, such a picture brings its settings back.
 // With either there, it is a picture to work from, as any other.
 export async function takeFiles(files, role) {
-  const empty = S.kind === "image" && files.length === 1 && !$("#text").value.trim() && !Object.values(S.image.refs).some(list => list.length);
-  const saved = empty && await settingsIn(files[0]).catch(() => null); // a damaged one is an ordinary picture
-  if (typeof saved?.prompt !== "string" || S.models.get(saved.model)?.kind !== "image") return addRefs(files, role);
-  await choose(saved.model);
+  const order = ++selection;
+  const canRestore = () => order === selection && S.kind === "image" && files.length === 1 &&
+    !$("#text").value.trim() && !Object.values(S.image.refs).some(list => list.length);
+  if (!canRestore()) return addRefs(files, role, order);
+  // Claim the slot before looking for saved settings. An older decode must not fill it meanwhile.
+  const {refs, model} = S.image, to = role ?? "image";
+  if (!(S.manifests[model].inputs[to]?.max_items > 1)) latest.set(refs[to] ??= [], order);
+  const saved = await settingsIn(files[0]).catch(() => null); // a damaged one is an ordinary picture
+  if (S.kind !== "image" || refs !== S.image.refs) return;
+  if (typeof saved?.prompt !== "string" || S.models.get(saved.model)?.kind !== "image") return addRefs(files, role, order);
+  if (!canRestore()) return;
+  await choose(saved.model, canRestore);
+  if (!canRestore()) return;
   const m = S.manifests[saved.model], set = {};
   if (!m) return drawBox(); // choose() says why
   for (const [name, p] of Object.entries(m.params)) { // the file may come from anywhere: only values of the right type and range
@@ -154,6 +177,7 @@ export async function takeFiles(files, role) {
     if ((p.type === "int" || p.type === "float" ? Number.isFinite(v) : typeof v === (p.type === "bool" ? "boolean" : "string")) && !(v > p.max || v < p.min)) set[name] = v;
   }
   if (S.values[m.id]?.embed_settings === false) set.embed_settings = false;
+  S.image.refs = {}; // discard pending reads from the old form
   S.values[m.id] = set;
   $("#text").value = saved.prompt;
   grow();

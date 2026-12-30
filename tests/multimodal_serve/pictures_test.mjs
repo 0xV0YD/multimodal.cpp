@@ -17,7 +17,7 @@ Object.assign(globalThis, {
   grow() {}, note: text => notes.push(text), drawEmpty() {}, select() {}, isCold() {}, manifest: () => new Promise(() => {}), params: () => ({}), placed: (m, set) => ({name: m.name, set}), where() {}, moveToCloud() {}, inCloud: () => false, letters: () => 0, keyOf: id => id,
   esc: String, icon: () => "", star: () => "", TONES: 8,
 });
-const {addRefs, cancelAll, create, drawRefs, drawShapes, drawStage, paintPreview, pickModel, pickSize, resetPreview, setPreview, unref, usePicture} = await import("data:text/javascript," + encodeURIComponent(source));
+const {addRefs, cancelAll, create, drawRefs, drawShapes, drawStage, paintPreview, pickModel, pickSize, resetPreview, setPreview, takeFiles, unref, usePicture} = await import("data:text/javascript," + encodeURIComponent(source));
 const reload = () => { let asked = false; listeners.beforeunload({preventDefault: () => asked = true}); return asked; };
 
 // Every size the page offers is one the model takes: this one wants multiples of 64.
@@ -203,6 +203,23 @@ assert.deepEqual(Object.keys(S.image.refs), ["image"]);
 assert.deepEqual(S.image.refs.image.map(ref => ref.name), ["second.png"]);
 for (const role of ["image", "mask"]) if (S.image.refs[role]) unref("image", role, 0);
 
+// A slow first picture cannot replace the newer choice or come back after that choice is removed.
+for (const remove of [false, true]) {
+  const decode = globalThis.createImageBitmap;
+  const first = new File(["a"], "first.png", {type: "image/png"});
+  let finishFirst;
+  globalThis.createImageBitmap = file => file === first ? new Promise(resolve => { finishFirst = resolve; }) : decode(file);
+  const pending = addRefs([first], "image");
+  await addRefs([new File(["b"], "second.png", {type: "image/png"})], "image");
+  assert.deepEqual(S.image.refs.image.map(ref => ref.name), ["second.png"]);
+  if (remove) unref("image", "image", 0);
+  finishFirst({width: 100, height: 1600, close() {}});
+  await pending;
+  globalThis.createImageBitmap = decode;
+  assert.deepEqual((S.image.refs.image ?? []).map(ref => ref.name), remove ? [] : ["second.png"]);
+  if (!remove) unref("image", "image", 0);
+}
+
 // A model that takes its size from the picture is not given one.
 const edits = manifest("flux-2-klein-4b");
 S.manifests[edits.id] = edits;
@@ -218,6 +235,38 @@ const madeWith = seed => {
   head.write("iTXt", 4);
   return new File([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), head, data, Buffer.alloc(4)], "made.png", {type: "image/png"});
 };
+// A saved picture can finish reading its settings after a newer picture restored its own.
+S.models.set(klein.id, klein);
+Object.assign(S, {kind: "image", image: {model: klein.id, refs: {}}, values: {}});
+element.value = "";
+let finishRead;
+const older = takeFiles([{arrayBuffer: () => new Promise(resolve => { finishRead = resolve; })}]);
+await takeFiles([madeWith(37)]);
+assert.equal(S.values[klein.id].seed, 37);
+finishRead(await madeWith(28).arrayBuffer());
+await older;
+assert.equal(S.values[klein.id].seed, 37);
+
+// The first picture may also be an ordinary input to a single-file slot.
+for (const decodeFirst of [true, false]) {
+  S.image = {model: zimage.id, refs: {}};
+  S.values = {};
+  element.value = "";
+  const decode = globalThis.createImageBitmap;
+  let finish;
+  globalThis.createImageBitmap = () => new Promise(resolve => { finish = resolve; });
+  const files = [new File(["x"], "first.png", {type: "image/png"})];
+  if (!decodeFirst) files.push(new File(["y"], "other.png", {type: "image/png"}));
+  const first = addRefs(files, "image");
+  globalThis.createImageBitmap = decode;
+  const second = takeFiles([madeWith(43)], "image");
+  if (!decodeFirst) await second;
+  finish({width: 200, height: 100});
+  await Promise.all([first, second]);
+  assert.equal(S.values[klein.id]?.seed, 43);
+  assert.equal(S.image.refs.image?.length ?? 0, 0);
+}
+
 // A typed seed is text, a restored one a number; the page says when it clears one.
 for (const [kind, seed, left] of [["image", 7, undefined], ["image", "7", undefined], ["image", 8, 8], ["image", "", ""], ["video", 7, 7]]) {
   const m = kind === "image" ? klein : wan;
