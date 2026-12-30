@@ -37,7 +37,7 @@ WEIGHTS = {
     "ltx": "LTX-2.5-GGUF/ltx-2.5-22b-dev-q8_0.gguf",
     "flux": "FLUX.3-Image-Klein-GGUF/flux-3-image-klein-q8_0.gguf",
 }
-WAN = "wan2.2-ti2v-5b"
+PREVIEW_VIDEOS = ("wan2.2-ti2v-5b", "ltx-2.5-dev", "ltx-2.5-distilled")
 PREVIEW_MODELS = ("flux-2-klein-4b", "flux-3-image-klein")
 FIXTURES = (
     (VOICE, ["test-voice"], "speech", SPEECH, ["tts", "clone"], "text"),
@@ -200,8 +200,9 @@ class Router:
                 (self.catalog / f"{model}.json").write_text(json.dumps(preview_model), encoding="utf-8")
             video = json.loads((self.catalog / "ltx.json").read_text())
             video["precisions"]["q8_0"]["aliases"] = []
-            video.update(id=WAN, name=WAN, server_model=WAN, aliases=[])
-            (self.catalog / f"{WAN}.json").write_text(json.dumps(video), encoding="utf-8")
+            for model in PREVIEW_VIDEOS:
+                video.update(id=model, name=model, server_model=model, aliases=[])
+                (self.catalog / f"{model}.json").write_text(json.dumps(video), encoding="utf-8")
         if text_encoder:
             path = self.catalog / "flux.json"
             manifest = json.loads(path.read_text())
@@ -465,7 +466,7 @@ def voices_unpulled(router):
 def routing(router):
     listing = expect_ok(router.request("/v1/models"))["data"]
     assert {model["id"]: model["pulled"] for model in listing} == {
-        VOICE: True, "whisper": True, "ltx": False, WAN: False, "flux": True, **dict.fromkeys(PREVIEW_MODELS, True),
+        VOICE: True, "whisper": True, "ltx": False, **dict.fromkeys(PREVIEW_VIDEOS, False), "flux": True, **dict.fromkeys(PREVIEW_MODELS, True),
     }, listing
     manifest = json.loads((router.catalog / f"{VOICE}.json").read_text())
     assert expect_ok(router.request("/v1/models/test-voice")) == manifest
@@ -608,12 +609,17 @@ def preview_routing(router):
     non_flux_false = expect_ok(router.request("/v1/generate", {**other, "preview": False}))
     assert non_flux_false["route"] == IMAGES and non_flux_false["request"].get("preview") is None, non_flux_false
     expect_error(router.request("/v1/generate", {**other, "preview": True}), 400)
-    clip_preview = {"model": WAN, "prompt": "a kite", "params": {"stream": True}, "preview": True}
-    clip = expect_ok(router.request("/v1/generate", clip_preview))
-    assert clip["route"] == CLIPS and clip["request"]["preview"] and clip["request"]["task"] == "t2v", clip
-    for change in ({"params": {}}, {"model": "ltx"}, {"inputs": {"image": "aGk="}}, {"task": "i2v"}):
-        expect_error(router.request("/v1/generate", {**clip_preview, **change}), 400)
-    print("Preview routing passed")
+    print("Image preview routing passed")
+
+
+def video_preview_routing(router):
+    for model in PREVIEW_VIDEOS:
+        clip_preview = {"model": model, "prompt": "a kite", "params": {"stream": True}, "preview": True}
+        clip = expect_ok(router.request("/v1/generate", clip_preview))
+        assert clip["route"] == CLIPS and clip["request"]["preview"] and clip["request"]["task"] == "t2v", clip
+        for change in ({"params": {}}, {"model": "ltx"}, {"inputs": {"image": "aGk="}}, {"task": "i2v"}):
+            expect_error(router.request("/v1/generate", {**clip_preview, **change}), 400)
+    print("Video preview routing passed")
 
 
 def generic_text_encoder(router):
@@ -3395,6 +3401,7 @@ def main():
     checks = {
         "routing": (routing, [], {"missing": {"ltx"}, "preview_fixture": True}),
         "preview_routing": (preview_routing, [], {"preview_fixture": True}),
+        "video_preview_routing": (video_preview_routing, [], {"preview_fixture": True}),
         "idle": (idle, ["--keep-alive", "1s"], {}),
         "lru": (lru, ["--max-memory", "3GB"], {}),
         "budget": (budget, ["--max-memory", "2.5GB"], {}),
