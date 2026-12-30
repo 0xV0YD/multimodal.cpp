@@ -1309,7 +1309,12 @@ function useSpeechQueue(id, action) {
   drawSpeechQueue();
 }
 
+function showRecording() {
+  $("#recording").hidden = S.page === "transcribe" || S.transcription.job?.doing !== "Listening";
+}
+
 function drawDock() {
+  showRecording();
   const m = S.manifests[S.model];
   drawLineMode(m);
   if (!m) { $("#alert").innerHTML = S.problem ? problem(S.problem) : ""; return; }
@@ -1639,6 +1644,7 @@ function route() {
   document.title = `${PAGES[S.page][0]} | Multimodal.cpp`;
   $("#create").hidden = S.page === "models";
   $("#models").hidden = S.page !== "models";
+  showRecording();
   $("#where").textContent = S.page in TALK ? "Playground" : PAGES[S.page][0];
   if (narrow.matches) side(false);
   if (S.page === "models") { sheet.togglePopover(false); document.body.append($("#player")); drawSettings(); drawModels(); drawPlayer(); } else show(PAGES[S.page][1]);
