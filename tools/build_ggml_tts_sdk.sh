@@ -24,6 +24,9 @@ if [[ ";$models;" == *";omnivoice;"* ]]; then
   patches+=("$tool_dir/../models/ggml_tts/sdk-omnivoice-short-text.patch")
   # OmniVoice drew its position noise in an order that followed the thread count, so a seed's audio did too.
   patches+=("$tool_dir/../models/ggml_tts/sdk-omnivoice-thread-order.patch")
+  # One CFG layout per request under flash attention, batched requests, reference encoders loaded on first use (GPU),
+  # and an error, not a crash, for an answer too long to decode or too large to allocate.
+  patches+=("$tool_dir/../models/ggml_tts/sdk-omnivoice-speed.patch")
 fi
 # Drama 3: about a sentence per generation and a limit on runs of known silent frames, so long text loses fewer
 # sentences.
