@@ -1092,7 +1092,7 @@ json load_options(const Model& model, const json& request) {
   return options;
 }
 
-std::string validate_request(const Model& model, const json& params, const json& inputs,
+std::string validate_request(const Model& model, json& params, const json& inputs,
                              std::string_view task, const Precision* precision) {
   if (task.empty() && !model.tasks.empty()) task = model.tasks.front();
   if (!task.empty() && !contains(model.tasks, task))
@@ -1100,13 +1100,35 @@ std::string validate_request(const Model& model, const json& params, const json&
         ". Valid tasks: " + join(model.tasks);
   if (!params.is_object() && !params.is_null()) return "parameters must be an object";
   if (!inputs.is_object() && !inputs.is_null()) return "inputs must be an object";
-  for (const auto& [key, value] : params.items()) {
+  for (auto& [key, value] : params.items()) {
     const auto found = model.params.find(key);
     if (found == model.params.end()) {
       std::vector<std::string> names;
       for (const auto& [name, param] : model.params) names.push_back(name);
       return "unknown --set key '" + key + "' for " + model.id +
           ". Valid keys: " + (names.empty() ? "none" : join(names));
+    }
+    if (key == "voice" && value.is_string()) {
+      const auto& supported_voices =
+          precision && !precision->voices.empty()
+              ? precision->voices
+              : found->second.values;
+      std::string lowercase_value = value.get<std::string>();
+      std::transform(lowercase_value.begin(), lowercase_value.end(), lowercase_value.begin(),
+          [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+          });
+      for (const auto& stored_voice : supported_voices) {
+        std::string lowercase_stored_voice = stored_voice;
+        std::transform(lowercase_stored_voice.begin(), lowercase_stored_voice.end(), lowercase_stored_voice.begin(),
+            [](unsigned char c) {
+              return static_cast<char>(std::tolower(c));
+            });
+        if (lowercase_stored_voice == lowercase_value) {
+          value = stored_voice;
+          break;
+        }
+      }
     }
     const auto error = validate_param(model, found->second, value, precision);
     if (!error.empty()) return error;
@@ -1149,6 +1171,12 @@ std::string validate_request(const Model& model, const json& params, const json&
     }
   }
   return {};
+}
+
+std::string validate_request(const Model& model, const json& params, const json& inputs,
+                             std::string_view task, const Precision* precision) {
+  auto mutable_params = params;
+  return validate_request(model, mutable_params, inputs, task, precision);
 }
 
 std::string render_list(const Catalog& catalog, const std::vector<std::string>& pulled, bool show_all,

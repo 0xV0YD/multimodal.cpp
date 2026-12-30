@@ -156,6 +156,8 @@ std::string param_name(const Model&, std::string_view name);
 void set_threads(json& model_config, int threads);
 // Of a request's settings those that the catalog marks with "load": options for the runner that it starts.
 json load_options(const Model&, const json& request);
+std::string validate_request(const Model&, json& params, const json& inputs,
+                             std::string_view task, const Precision* precision = nullptr);
 std::string validate_request(const Model&, const json& params, const json& inputs,
                              std::string_view task, const Precision* precision = nullptr);
 

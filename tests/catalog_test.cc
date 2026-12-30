@@ -390,6 +390,10 @@ int main(int argc, char** argv) {
                   refusal(ternary, "chinesenews").find("voices: ChineseNewsCctv, ") != std::string::npos &&
                   refusal(q8, "Wilow").find("Alfred") == std::string::npos,
               "a mistyped voice should get the closest names, not all 115");
+      json lowercase_voice = {{"voice", "willow"}};
+      require(mm::validate_request(model, lowercase_voice, {{"text", "Hello."}}, "tts", &q8).empty() &&
+                  lowercase_voice.at("voice") == "Willow",
+              "KittenTTS 2 should accept a voice name in any case and keep its listed spelling");
       auto only = q8;
       only.voices = {"Bruno"};
       require(refusal(only, "Willow").ends_with(". The q8_0 precision has it"),
