@@ -42,7 +42,7 @@ Pictures really want a GPU (on a 4-vCPU machine without one, a 512x512 picture t
 
 ### Open WebUI in Docker
 
-Run `multimodal serve` on your computer as usual; only Open WebUI runs in Docker. Transcription was tested with Docker on Linux and with Docker Desktop on macOS, including a real microphone recording in the Open WebUI browser interface. Windows still needs a separate test; speech/TTS and image generation were not part of the macOS validation below.
+Run `multimodal serve` on your computer as usual; only Open WebUI runs in Docker. Transcription and speech/TTS were tested with Docker Desktop on macOS, including a real microphone recording and browser audio playback in Open WebUI. Windows still needs a separate test; image generation was not part of the macOS validation below.
 
 With Docker Desktop on Mac or Windows (needs Multimodal.cpp 0.1.5 or later), this starts Open WebUI with speech. For transcription and pictures too, add their settings before you first run it, as described below.
 
@@ -64,6 +64,8 @@ Then open <http://localhost:3000>. `host.docker.internal` is what your computer 
 -e AUDIO_STT_OPENAI_API_KEY=none \
 -e AUDIO_STT_MODEL=kitten-asr-tiny
 ```
+
+For the macOS TTS test, Open WebUI's Audio settings used the OpenAI-compatible engine with API base URL `http://host.docker.internal:18000/v1`, model `kokoro`, and voice `af_heart`. The Read Aloud control successfully played the generated audio in the browser.
 
 Open WebUI saves these on its first start and ignores them later, even in a new container that keeps the `open-webui` volume. After the first start, or if you already run Open WebUI in Docker, enter the addresses and model names in its admin panel instead, under Audio and Images. An app that connects this way can use models, but cannot download or delete them or use your saved voices.
 
