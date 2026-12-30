@@ -42,7 +42,7 @@ Pictures really want a GPU (on a 4-vCPU machine without one, a 512x512 picture t
 
 ### Open WebUI in Docker
 
-Run `multimodal serve` on your computer as usual; only Open WebUI runs in Docker. Transcription was tested with Docker on Linux and with Docker Desktop on macOS. Windows still needs a separate test; speech/TTS and image generation were not part of the macOS validation below.
+Run `multimodal serve` on your computer as usual; only Open WebUI runs in Docker. Transcription was tested with Docker on Linux and with Docker Desktop on macOS, including a real microphone recording in the Open WebUI browser interface. Windows still needs a separate test; speech/TTS and image generation were not part of the macOS validation below.
 
 With Docker Desktop on Mac or Windows (needs Multimodal.cpp 0.1.5 or later), this starts Open WebUI with speech. For transcription and pictures too, add their settings before you first run it, as described below.
 
