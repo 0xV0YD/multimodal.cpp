@@ -62,7 +62,7 @@
 <svg id="meter" viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg>
 <div id="transcribe-microphone"></div>
 </section>
-<div class="box"><label class="ref" id="drop-file" data-for="transcription" hidden></label><div id="refs" data-for="image video" hidden></div><textarea id="text" data-for="speech image video" rows="3"></textarea></div>
+<div class="box"><label class="ref" id="drop-file" data-for="transcription" hidden></label><div id="refs" data-for="image video" hidden></div><textarea id="text" data-for="speech image video" rows="3" autocomplete="off"></textarea></div>
 <p class="words" id="cast" hidden></p>
 <button type="button" class="chip" id="line-mode" data-act="speak-lines" hidden data-i18n>Make editable lines</button>
 <div id="alert" role="alert"></div>
@@ -102,7 +102,11 @@
 <dialog id="speech-line-editor" aria-labelledby="speech-line-editor-title">
 <form method="dialog" class="fields words"><h2 id="speech-line-editor-title" data-i18n>Edit line</h2><label><span data-i18n>Line text</span><textarea id="speech-line-text" rows="4" required autofocus></textarea></label><div class="chips"><button type="submit" class="chip" data-i18n>Redo with this text</button><button type="button" class="chip" id="speech-line-cancel" data-i18n>Cancel</button></div></form>
 </dialog>
+<dialog id="change-language" aria-labelledby="change-language-question">
+<div class="fields words"><h2 id="change-language-question" data-i18n>Reload to change languages? Unsaved work will be lost.</h2><div class="chips"><button type="button" class="chip" value="reload" data-i18n>Reload</button><button type="button" class="chip" autofocus data-i18n>Cancel</button></div></div>
+</dialog>
 <p id="note" role="status"></p>
+<div popover="manual" id="asr-tip" role="tooltip"></div>
 <dialog id="access-dialog" aria-labelledby="access-heading" aria-describedby="access-note">
   <header><span dir="ltr">KittenML Cloud</span><button type="button" aria-label="Close" id="access-close">×</button></header>
   <h2 id="access-heading" data-i18n>Request early access</h2>

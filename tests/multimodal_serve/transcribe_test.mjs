@@ -14,17 +14,19 @@ const microphoneSource = englishSource("microphone");
 const {getMicrophone, microphoneChoice, microphoneReason} = await import("data:text/javascript," + encodeURIComponent(microphoneSource));
 let saving = () => {}, downloaded = true, sent = [], posted, settings = {}, labels, answer = () => ({text: "words"});
 Object.assign(globalThis, {
-  S, TONES: 8, $: selector => selector === "#transcribe-microphone" ? microphone : selector === "#clear-transcript" ? clear : element, getMicrophone, microphoneChoice, microphoneReason, $$: () => [], esc: String, icon: () => "", clock: String, listed: () => [], note() {},
+  S, TONES: 8, $: selector => selector === "#transcribe-microphone" ? microphone : selector === "#clear-transcript" ? clear : element, getMicrophone, microphoneChoice, microphoneReason, $$: () => [], esc: text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), icon: () => "", clock: String, listed: () => [], note() {},
   letters: () => 0, keyOf: id => id, params: () => settings, fields: (_, set) => set, translates: () => false, ready: () => downloaded, inCloud: () => false, placed: (m, set) => ({name: m.name, set}),
   speakerProblem: () => labels,
+  diarizerKey: (m, id, device) => id + {"": ":q8_0", cpu: ":f32"}[device],
+  sentDevice: take => take.device === "cpu" ? {device: "cpu"} : {},
   select: take => { S.transcription.on = take?.id; }, tick() {}, isCold() {}, drop: take => S.takes.splice(S.takes.indexOf(take), 1), keep: async () => saving(),
   drawBox: () => drawDrop(), drawDock() {}, manifest: async () => S.manifests.asr, tagOf: () => "f32", textInPieces: (_, __, on) => on, transcriptOptions: on => on ? {stream: "true"} : {},
   api: async (_, {body, signal}) => { posted = body; sent.push(body.get("file")); const reply = await answer(signal); return {json: async () => reply}; },
   // A file whose length the page cannot read is sent as it is.
   Audio: class { set src(_) { queueMicrotask(() => this.onerror()); } },
 });
-const {useFiles, drawDrop, drawRecorder, FILES, saveMenu, record, cancelOpening, openMic, micOpen, transcriptMatches, correct, hear, markerTools, paperHeading, paperLine} =
-  await import("data:text/javascript," + encodeURIComponent(source + "\nexport {hear, markerTools, paperHeading, paperLine};"));
+const {useFiles, drawDrop, drawRecorder, FILES, saveMenu, record, cancelOpening, openMic, micOpen, transcriptMatches, correct, form, hear, markerTools, paperHeading, paperLine, copyText} =
+  await import("data:text/javascript," + encodeURIComponent(source + "\nexport {form, hear, markerTools, paperHeading, paperLine};"));
 // Transcript search counts literal, case-insensitive occurrences at their original offsets.
 assert.deepEqual(transcriptMatches(["One [a+b]. [A+B].", "[a+b]"], "[a+b]"), [
   {line: 0, start: 4, end: 9},
@@ -130,9 +132,12 @@ answer = () => ({text: "Hello again. Yes.", segments: [
   {text: "Yes.", start: 1, end: 2, speaker: "speaker_1"},
 ], words: [{word: "Hello", start: 0, end: .2}, {word: "again.", start: .2, end: 1}]});
 await useFiles(files.slice(0, 1));
-assert.equal(posted.get("diarizer"), "nemotron-3-diarization");
+assert.equal(posted.get("diarizer"), "nemotron-3-diarization:q8_0"); // the precision that is downloaded
 assert.equal(posted.get("response_format"), "verbose_json");
 assert.equal(posted.has("stream"), false);
+// A device that has gone since: the commands name the precision that Automatic takes.
+for (const [device, tag] of [["cpu", "f32"], ["cuda:7", "q8_0"], [undefined, "q8_0"]])
+  assert.deepEqual(form({}, {device, set: settings}), [["diarizer", "nemotron-3-diarization:" + tag]]);
 const labelled = S.takes[0];
 assert.equal(labelled.text, "Hello again. Yes.");
 assert.deepEqual(labelled.lines[0].words, [[0, .2, "Hello "], [.2, 1, "again."]]);
@@ -160,17 +165,25 @@ reset();
   const take = S.takes[0], line = take.lines[0], html = paperLine(line, 0, true, false);
   assert.deepEqual(line.word_level_annotations, word_level_annotations);
   assert.match(markerTools(), /Emotion-aware.*\n.*Clean text/);
-  assert.match(paperHeading(take, true, false), /Accent · American English/);
+  assert.match(paperHeading(take, true, false), />Accent · American English</);
   assert.equal(html.match(/Happy · Calm/g).length, 1); // the same tone continues past the pause
   assert.match(html, /aria-label="Long pause"/);
   assert.equal(html.match(/asr-styled/g).length, 2); // one underline on each side of the pause, not one for each word
   assert.match(html, /aria-label="Chuckle"/);
   assert.match(html, /<strong>will<\/strong><sup .*data-level="2"/);
+  for (const tip of [/tone of the words/, /breaks in speech/, /sounds heard/, /emphasis from 1/]) assert.match(html, new RegExp(`data-tip="[^"]*${tip.source}`));
+  assert.doesNotMatch(html, /tabindex/); // a long transcript has hundreds of markers
+  assert.match(markerTools(), /tone of the words.*sounds heard.*breaks in speech.*emphasis from 1/);
+  const named = paperLine({text: "a", word_level_annotations: [{word: null, "nv-event": '<b>"'}, {word: "a", emotion: '<i>"'}]}, 0, false, false);
+  assert.match(named, /aria-label="&#60;b&#62;&#34;".*aria-label="&#60;i&#62;&#34;"/); // a name from the model stays text
+  assert.match(paperHeading(take, true, false), /tabindex="0" data-tip="The accent heard/);
   assert.equal(html.split("<p ")[1].replace(/^[^>]*>/, "").replace(/<[^>]*>/g, ""), text);
   assert.doesNotMatch(paperLine(line, 0, true, true), /asr-mark/);
   assert.match(saveMenu(), /Text with emotion markers/);
+  assert.match(saveMenu(), /Everything, with times and markers/);
   assert.equal(FILES.txt(take), text + "\n");
   assert.equal(FILES.markers(take), enrich_text + "\n");
+  assert.equal(copyText(take), enrich_text); // the emotion-aware view is shown first
   assert.match(FILES.srt(take), /We can, we will!/);
   assert.doesNotMatch(FILES.vtt(take), /Happy|Calm|Chuckle/);
   assert.deepEqual(JSON.parse(FILES.json(take)).segments[0].word_level_annotations, word_level_annotations);
@@ -186,6 +199,7 @@ reset();
   assert.deepEqual(line, {start: 0, end: 3, text: "Changed.", accent: "american-english"});
   assert.doesNotMatch(saveMenu(), /emotion markers/);
   assert.equal(FILES.markers(take), "Changed.\n");
+  assert.equal(copyText(take), "Changed.");
 }
 
 // A file that is not sound is explained without the name of a request field.
@@ -195,7 +209,10 @@ reset();
   assert.equal(sent.length, 0);
   assert.equal(S.transcription.problem.message, "This file is empty.");
   answer = () => { throw {code: "invalid_audio", message: "Not audio", hint: "Check the value of 'file'."}; };
+  const before = S.takes.at(-1) ?? {id: 1};
+  S.transcription.on = before.id;
   await useFiles([files[0]]);
+  assert.equal(S.transcription.on, undefined); // the older transcript is not shown beside the error
   assert.deepEqual([S.transcription.problem.message, S.transcription.problem.hint], ["Not audio", "Choose an audio or video file."]);
   answer = () => ({text: "words"});
   S.transcription.problem = null;

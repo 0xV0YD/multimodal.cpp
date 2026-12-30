@@ -303,6 +303,7 @@ const translations = {
   "Redo with this text": ["Rehacer con este texto", "使用此文本重新生成", "إعادة الإنشاء بهذا النص"],
   "Redoing line {0}": ["Regenerando la línea {0}", "正在重新生成第 {0} 行", "جارٍ إعادة إنشاء السطر {0}"],
   "Refresh microphones": ["Actualizar micrófonos", "刷新麦克风列表", "تحديث قائمة الميكروفونات"],
+  "Reload": ["Recargar", "重新加载", "إعادة التحميل"],
   "Reload to change languages? Unsaved work will be lost.": ["¿Recargar para cambiar el idioma? Perderás los cambios sin guardar.", "重新加载页面以切换语言？未保存的内容将丢失。", "هل تريد إعادة تحميل الصفحة لتغيير اللغة؟ ستفقد العمل غير المحفوظ."],
   "Remove": ["Quitar", "移除", "إزالة"],
   "Remove from favourites": ["Quitar de favoritos", "取消收藏", "إزالة من المفضلة"],
@@ -440,6 +441,12 @@ const translations = {
   "This browser cannot play the video. Save the file instead.": ["Este navegador no puede reproducir el vídeo. Guarda el archivo.", "此浏览器无法播放该视频。请保存文件。", "يتعذّر على هذا المتصفح تشغيل الفيديو. احفظ الملف بدلًا من ذلك."],
   "This browser cannot play {0}. Save the file instead.": ["Este navegador no puede reproducir {0}. Guarda el archivo.", "此浏览器无法播放 {0}。请保存文件。", "لا يدعم هذا المتصفح تشغيل {0}. احفظ الملف لتشغيله لاحقًا."],
   "This file is empty.": ["El archivo está vacío.", "文件是空的。", "هذا الملف فارغ."],
+  "Everything, with times and markers": ["Todo, con tiempos y marcas de emoción", "全部内容、时间戳及情感标注", "كل المحتوى مع التوقيت وعلامات المشاعر"],
+  "Labels describe the tone of the words that follow.": ["Las etiquetas indican el tono de las palabras que siguen.", "标签描述后面词语的语气。", "تصف التسميات نبرة الكلمات التالية."],
+  "Pause markers show breaks in speech.": ["Las pausas marcan interrupciones del habla.", "停顿标记表示说话时的间歇。", "تُظهر علامات الوقف فترات الصمت بين الكلمات."],
+  "Numbers show emphasis from 1 (light) to 3 (strong).": ["Los números indican el énfasis de 1 (leve) a 3 (fuerte).", "数字表示重读程度，从 1（轻）到 3（强）。", "تدل الأرقام على درجة التشديد من 1 (خفيف) إلى 3 (قوي)."],
+  "Labels mark sounds heard in the recording.": ["Las etiquetas señalan sonidos que se oyen en la grabación.", "标签标出录音中听到的声音。", "تشير التسميات إلى الأصوات المسموعة في التسجيل."],
+  "The accent heard in the recording.": ["El acento que se oye en la grabación.", "录音中听到的口音。", "اللهجة المسموعة في التسجيل."],
   "This file is too large.": ["El archivo es demasiado grande.", "文件太大。", "هذا الملف كبير جدًا."],
   "This line's audio is missing from the recording.": ["Falta el audio de esta línea en la grabación.", "录音中缺少这一行的音频。", "صوت هذا السطر مفقود من التسجيل."],
   "This model cannot be downloaded here.": ["No se puede descargar este modelo aquí.", "无法在此设备上下载该模型。", "لا يمكن تنزيل هذا النموذج هنا."],
@@ -601,6 +608,7 @@ const translations = {
   "Create with models": ["Crear con modelos", "使用模型创作", "الإنشاء باستخدام النماذج"],
   "Describe a short clip, or start from a frame.": ["Describe un clip corto o empieza con un fotograma.", "描述一段短视频，或从一帧画面开始。", "صِف مقطعًا قصيرًا أو ابدأ بإطار."],
   "Device unavailable.": ["Dispositivo no disponible.", "设备不可用。", "الجهاز غير متاح."],
+  "Download complete. Open Transcribe to continue.": ["Descarga completada. Abre «Transcribir» para continuar.", "下载完成。请打开“转写”继续。", "اكتمل التنزيل. افتح «نسخ صوتي» للمتابعة."],
   "Download complete. Review your changes and press Generate.": ["Descarga completada. Revisa los cambios y pulsa «Generar».", "下载完成。请检查所做的更改，然后点击“生成”。", "اكتمل التنزيل. راجع تعديلاتك واضغط على «إنشاء»."],
   "Download {0} in Models, then try Say it again. Your draft is unchanged.": ["Descarga {0} en «Modelos» y pulsa «Volver a decirlo». Tu borrador sigue intacto.", "请在“模型”中下载 {0}，然后点击“再说一遍”。草稿未更改。", "نزّل {0} من «النماذج»، ثم جرّب «نطق النص مجددًا». بقيت مسودتك كما هي."],
   "Enter a language code…": ["Introducir un código de idioma…", "输入语言代码…", "أدخِل رمز اللغة…"],
@@ -659,7 +667,7 @@ const translations = {
   "Happy": ["Alegría", "开心", "سعيد"],
   "Hesitant": ["Vacilación", "犹豫", "تردّد"],
   "Hmm": ["Mmm", "嗯", "همهمة"],
-  "Labels describe the tone of the words that follow. Pause markers show breaks in speech. Numbers show emphasis from 1 (light) to 3 (strong).": ["Las etiquetas indican el tono de las palabras que siguen. Las pausas marcan interrupciones del habla. Los números indican el énfasis de 1 (leve) a 3 (fuerte).", "标签描述后面词语的语气。停顿标记表示说话时的间歇。数字表示重读程度，从 1（轻）到 3（强）。", "تصف التسميات نبرة الكلمات التالية. وتُظهر علامات الوقف فترات الصمت بين الكلمات. وتدل الأرقام على درجة التشديد من 1 (خفيف) إلى 3 (قوي)."],
+  "Labels describe the tone of the words that follow. Labels mark sounds heard in the recording. Pause markers show breaks in speech. Numbers show emphasis from 1 (light) to 3 (strong).": ["Las etiquetas indican el tono de las palabras que siguen. Las etiquetas señalan sonidos que se oyen en la grabación. Las pausas marcan interrupciones del habla. Los números indican el énfasis de 1 (leve) a 3 (fuerte).", "标签描述后面词语的语气。标签标出录音中听到的声音。停顿标记表示说话时的间歇。数字表示重读程度，从 1（轻）到 3（强）。", "تصف التسميات نبرة الكلمات التالية. تشير التسميات إلى الأصوات المسموعة في التسجيل. وتُظهر علامات الوقف فترات الصمت بين الكلمات. وتدل الأرقام على درجة التشديد من 1 (خفيف) إلى 3 (قوي)."],
   "Laugh": ["Risa", "笑声", "ضحك"],
   "Laughing": ["Riendo", "笑着说", "ضاحك"],
   "Laughing Voice": ["Voz risueña", "带笑声", "صوت ضاحك"],
@@ -880,10 +888,17 @@ export function setupLanguage() {
   document.documentElement.lang = language;
   document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
   const picker = document.getElementById("ui-language");
+  const ask = document.getElementById("change-language"); // The Mac app shows no confirm() and answers it with Cancel.
   picker.value = language;
   picker.addEventListener("change", () => {
     if (picker.value === language) return;
-    if (!confirm(t("Reload to change languages? Unsaved work will be lost."))) {
+    ask.returnValue = "";
+    ask.showModal();
+  });
+  // Not a form: app.js stops the submit of every form, so a dialog's own form would not close it.
+  ask.addEventListener("click", event => { if (event.target.closest("button")) ask.close(event.target.value); });
+  ask.addEventListener("close", () => {
+    if (ask.returnValue !== "reload") {
       picker.value = language;
       return;
     }

@@ -4,7 +4,7 @@ Apps that speak the OpenAI API can use `multimodal serve`: give them `http://127
 
 ## Open WebUI
 
-Speech, transcription and pictures, tested with Open WebUI 0.14.3 on Linux with an NVIDIA GPU, and speech and transcription with Docker Desktop on a Mac. Pull the models and start the server:
+Open WebUI can use your computer for speech, transcription and pictures. Pull the models and start the server:
 
 ```sh
 multimodal pull kitten-tts-nano-0.8
@@ -44,7 +44,7 @@ Pictures really want a GPU (on a 4-vCPU machine without one, a 512x512 picture t
 
 Run `multimodal serve` on your computer as usual; only Open WebUI runs in Docker.
 
-With Docker Desktop on Mac or Windows (needs Multimodal.cpp 0.1.5 or later), this starts Open WebUI with speech. For transcription and pictures too, add their settings before you first run it, as described below.
+With Docker Desktop on Mac or Windows, this starts Open WebUI with speech. For transcription and pictures too, add their settings before you first run it, as described below.
 
 ```sh
 docker run -d -p 3000:8080 -v open-webui:/app/backend/data --name open-webui -e AUDIO_TTS_ENGINE=openai -e AUDIO_TTS_OPENAI_API_BASE_URL=http://host.docker.internal:8000/v1 -e AUDIO_TTS_OPENAI_API_KEY=none -e AUDIO_TTS_MODEL=kitten-tts-nano-0.8 -e AUDIO_TTS_VOICE=Bella ghcr.io/open-webui/open-webui:main

@@ -258,6 +258,7 @@ label.shot:hover{background:var(--press);color:var(--ink)}
 #voice-sheet .ph{position:sticky;top:0;z-index:1;margin-bottom:14px;background:var(--card)}
 #voice-sheet #voice-find{flex:1;max-width:240px}
 #voice-sheet .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+#voice-sheet .cards b{overflow-wrap:anywhere} /* long names wrap: cut off, two of them look the same */
 #voice-sheet .cards [aria-pressed=true]{background:var(--soft)}
 #voice-sheet .cards [aria-pressed=true] .glyph{display:none}
 #voice-sheet .cards [aria-pressed=true]::after{content:"\2713" / "";display:grid;place-items:center;flex:none;width:20px;height:20px;border-radius:50%;background:var(--act);color:var(--on);font-size:12px}
@@ -276,9 +277,9 @@ label.shot:hover{background:var(--press);color:var(--ink)}
 #speech-queue li,.speech-line{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
 #speech-queue .chip,.speech-line .chip{min-height:44px}
 .speech-line .chip[aria-disabled=true]{opacity:.45;cursor:default}
-#speech-line-editor{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:8px;border:1px solid var(--edge);border-radius:14px;background:var(--menu);color:var(--ink)}
-#speech-line-editor::backdrop{background:#0006}
-#speech-line-editor .chip{min-height:44px}
+#speech-line-editor,#change-language{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:8px;border:1px solid var(--edge);border-radius:14px;background:var(--menu);color:var(--ink)}
+#speech-line-editor::backdrop,#change-language::backdrop{background:#0006}
+#speech-line-editor .chip,#change-language .chip{min-height:44px}
 .dim{color:var(--dim)}
 
 /* history */
@@ -513,7 +514,7 @@ input[type=range]{width:100%;height:24px;margin:0;accent-color:var(--act)}
 #note:empty{display:none}
 
 /* Labels can grow in translation, especially in the voice sheet and the model list. */
-:root:not(:lang(en)) :is(.page,#menu,#voice-sheet,#speech-line-editor,#note){overflow-wrap:anywhere}
+:root:not(:lang(en)) :is(.page,#menu,#voice-sheet,#speech-line-editor,#change-language,#note){overflow-wrap:anywhere}
 :root:not(:lang(en)) :is(.chip,#menu>button small,#places small){white-space:normal}
 :root:not(:lang(en)) :is(.name,#voice-sheet .ref,.cmd div,.tools,.load){flex-wrap:wrap}
 :root:not(:lang(en)) :is(.name>:first-child,#voice-sheet .ref>span){flex-basis:120px}
@@ -667,6 +668,8 @@ header{padding:0 10px;gap:8px}
 .io #stage>img{background:var(--soft)}
 .io #stage:fullscreen>video{height:100vh}
 .io #stage>.wait{justify-self:center}
+/* A made picture leaves room below it for its facts, the prompt and Generate in a window 900 px high. */
+@media(min-width:861px){.io #stage>button img{max-height:clamp(220px,calc(100dvh - 500px),580px)}}
 .sample-line,.sample-choices{display:flex;align-items:center;gap:8px;width:100%;padding:8px 0;background:var(--card)}
 .sample-line{color:var(--dim);font-size:13px;line-height:1.4;flex-wrap:wrap}
 .sample-line>span{flex:1 1 150px}
@@ -686,8 +689,9 @@ header{padding:0 10px;gap:8px}
 @media(max-width:450px){#switch{gap:2px}#switch a{padding:6px 3px;font-size:13px}#create .page>.head h1{font-size:20px}#create .page>.head .about{font-size:13px;line-height:1.35}}
 .io #alert:not(:empty){padding:0}
 .io #refs label.shot{white-space:nowrap;display:flex;align-items:center;gap:6px;width:auto;min-width:110px;height:36px;padding:6px 12px}
+.io #refs label.shot span{max-width:none}
 .io #text{min-height:66px;max-height:180px}
-@media(max-width:360px){#stage .clip-controls button{flex-basis:28px}#stage .clip-controls span{font-size:11px;margin-inline-start:0}#stage .clip-controls select{padding-inline:0}}
+@media(max-width:360px){.io #bar #c-model{flex-wrap:wrap;row-gap:2px}#stage .clip-controls button{flex-basis:28px}#stage .clip-controls span{font-size:11px;margin-inline-start:0}#stage .clip-controls select{padding-inline:0}}
 #bar>#media-setup{flex:0 0 100%;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
 .io #bar #go[data-act=pull-go]{max-width:100%;padding-block:6px;text-wrap:balance}
 .io #bar>.load{max-width:100%;flex-wrap:wrap;justify-content:flex-end}
@@ -748,6 +752,10 @@ header{padding:0 10px;gap:8px}
 .asr-mark::after{content:attr(aria-label)}
 .asr-event,.asr-pause{border-radius:14px;padding-inline:9px}
 .asr-event{margin-inline-start:.25em}
+[data-tip]{cursor:help}
+sup.asr-mark{position:relative}
+sup.asr-mark::before{content:"";position:absolute;inset:-12px -5px} /* room for a finger */
+#asr-tip{position:fixed;inset:auto;margin:0;max-width:min(260px,calc(100vw - 16px));padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--menu);color:var(--ink);font-size:12px;line-height:1.4;box-shadow:0 4px 16px #0003}
 .asr-pause::before{content:"";width:2px;height:.8em;margin-inline-end:5px;border-inline:2px solid currentColor;box-sizing:content-box;flex:none}
 sup.asr-mark{display:inline;vertical-align:super;margin:0;margin-inline-start:2px;padding:1px 4px;line-height:0;border-radius:50%;font-size:10px;color:light-dark(#155f3c,#a3eabb)}
 sup.asr-mark::after{content:attr(data-level)}

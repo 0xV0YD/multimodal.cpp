@@ -1,5 +1,5 @@
 // The Transcribe screen: a file or the microphone becomes text, and the text plays in step with its sound.
-import {$, $$, S, TONES, amend, api, clock, current, decode, download, drawBox, drawDock, drop, esc, eventsOf, fields, hush, icon, inCloud, isCold, keep, keyOf, letters, manifest, measure, meterOf, note, params, path, placed, play, problem, quote, ready, records, said, select, soundOf, speakerProblem, squeeze, tagOf, tick, translates, wavHeader} from "./app.js";
+import {$, $$, S, TONES, amend, api, clock, current, decode, diarizerKey, download, drawBox, drawDock, drop, esc, eventsOf, fields, hush, icon, inCloud, isCold, keep, keyOf, letters, manifest, measure, meterOf, note, params, path, placed, play, problem, quote, ready, records, said, select, sentDevice, soundOf, speakerProblem, squeeze, tagOf, tick, translates, wavHeader} from "./app.js";
 import {cloudFetch} from "./cloud.js";
 import {t} from "./i18n.js";
 import {listed, star} from "./library.js";
@@ -38,7 +38,9 @@ async function end(take, sound, error) {
   drawBox();
 }
 
-const form = (m, take) => Object.entries(fields(m, take.set)).map(([name, v]) => [name, typeof v === "object" ? JSON.stringify(v) : v]);
+const speakersFrom = (m, take) => take.cloud ? take.set.diarizer : diarizerKey(m, take.set.diarizer, sentDevice(take).device ?? "");
+const form = (m, take) => Object.entries(fields(m, take.set)).map(([name, v]) =>
+  [name, typeof v === "object" ? JSON.stringify(v) : name === "diarizer" ? speakersFrom(m, take) : v]);
 const asTheyCome = (m, take) => !take.set.diarizer && textInPieces(m, tagOf(m.id), S.transcription.stream);
 async function post(take, sound, name) {
   const body = new FormData(), {job} = S.transcription, m = await manifest(take.model);
@@ -128,7 +130,7 @@ async function useFile(file, mic, there) {
   if (at.job) return note(t("Stop the other recording first, or wait for it."));
   if (!ready(at.model, there)) { S.files = Object.assign([file, ...more.splice(0)], {cloud: there}); at.problem = null; away = false; return drawBox(); } // they start by themselves after the download
   const labels = !there && speakerProblem(S.manifests[at.model]);
-  if (labels) { more = []; S.files = []; at.problem = labels; drawBox(); return null; }
+  if (labels) { more = []; S.files = []; at.problem = labels; select(undefined, "transcription"); drawBox(); return null; }
   const take = Object.assign(begin(file.name, "Transcribing", there), {mic}), {signal} = at.job.stop;
   try {
     if (!file.size) throw {message: t("This file is empty."), hint: t("Choose an audio or video file.")};
@@ -155,9 +157,13 @@ async function useFile(file, mic, there) {
     at.job = null;
     if (signal.aborted) more = []; // Stop ends them all
     away = more.length > 0 && at.on !== take.id;
+    const shown = at.on === take.id;
     drop(take);
     if (error.code === "invalid_audio") error = {...error, hint: t("Choose an audio or video file.")}; // the server's hint names a request field
-    if (error.name !== "AbortError" && !signal.aborted) at.problem = error.message ? error : {message: String(error), hint: ""};
+    if (error.name !== "AbortError" && !signal.aborted) {
+      at.problem = error.message ? error : {message: String(error), hint: ""};
+      if (shown) select(undefined, "transcription"); // an older transcript must not pass for this file's
+    }
     drawBox();
   }
 }
@@ -172,6 +178,7 @@ export async function again(take) {
   if (!sound) return note(t("This sound is no longer in the browser."));
   const made = await useFile(new File([sound], take.mic ? "Recording.wav" : take.voice), take.mic, there);
   if (made?.lines.length && !take.lines.length) forget(take);
+  else if (!made && at.problem) select(take); // the error is about this one, so it stays
 }
 const forget = take => { drop(take); records("readwrite", (takes, sounds) => { takes.delete(take.id); sounds.delete(take.id); }).catch(() => {}); drawBox(); };
 
@@ -461,7 +468,7 @@ function findInPaper(paper, query, active) {
 }
 
 // The visible badges use generated content. The text nodes stay exactly the words the user can search and copy.
-const badge = (type, label) => `<span class="asr-mark ${type}" role="img" aria-label="${esc(label)}"></span>`;
+const badge = (type, label, tip) => `<span class="asr-mark ${type}" role="img" aria-label="${esc(label)}" data-tip="${esc(tip)}"></span>`;
 const toneColor = emotion => /^(Happ|Amusement|Excitement|Tenderness)/.test(emotion) ? "warm" :
   /^(Sad|Ang|Frustration|Fear|Disgust|Contempt|Annoyed)/.test(emotion) ? "tense" :
   /^(Surpris|Embarrassment|Anxiety)/.test(emotion) ? "alert" : "plain";
@@ -474,7 +481,7 @@ function expression(text, annotations) {
     if (typeof event === "string" && event) {
       const pause = event.startsWith("pause_");
       const name = (pause ? event.slice(6) + " pause" : event).replaceAll("_", " ");
-      events += badge(pause ? "asr-pause" : "asr-event", t(name[0].toUpperCase() + name.slice(1)));
+      events += badge(pause ? "asr-pause" : "asr-event", t(name[0].toUpperCase() + name.slice(1)), pause ? t("Pause markers show breaks in speech.") : t("Labels mark sounds heard in the recording."));
       continue;
     }
     const word = entry?.word;
@@ -488,10 +495,10 @@ function expression(text, annotations) {
     const color = tone && toneColor(entry.emotion);
     if (tone !== open || gap.includes("asr-mark")) shut(); // a pause or a new tone ends the underline
     html += gap;
-    if (tone && previous !== tone) html += badge("asr-tone asr-" + color, tone);
+    if (tone && previous !== tone) html += badge("asr-tone asr-" + color, tone, t("Labels describe the tone of the words that follow."));
     previous = tone;
     const level = [1, 2, 3].includes(entry.emphasis) ? entry.emphasis : 0;
-    const spoken = level ? `<strong>${esc(word)}</strong><sup class="asr-mark" role="img" aria-label="${esc(t("Emphasis level {0} of 3", level))}" data-level="${level}"></sup>` : esc(word);
+    const spoken = level ? `<strong>${esc(word)}</strong><sup class="asr-mark" role="img" aria-label="${esc(t("Emphasis level {0} of 3", level))}" data-tip="${esc(t("Numbers show emphasis from 1 (light) to 3 (strong)."))}" data-level="${level}"></sup>` : esc(word);
     if (tone && !open) html += `<span class="asr-styled asr-${color}">`;
     open = tone;
     html += spoken;
@@ -501,14 +508,38 @@ function expression(text, annotations) {
   return html + esc(text.slice(offset)) + events;
 }
 
+// What a badge means: on hover and on a tap. The markers are no Tab stops, a long transcript has hundreds: "What do the markers mean?" has the same text.
+function explain(badge) {
+  const box = $("#asr-tip");
+  $("[aria-describedby=asr-tip]")?.removeAttribute("aria-describedby");
+  if (!badge) return box.hidePopover();
+  box.textContent = badge.dataset.tip;
+  badge.setAttribute("aria-describedby", "asr-tip");
+  box.showPopover();
+  const at = badge.getBoundingClientRect(), under = at.bottom + 6;
+  box.style.left = `${Math.max(8, Math.min(at.left, document.documentElement.clientWidth - box.offsetWidth - 8))}px`;
+  box.style.top = `${under + box.offsetHeight < innerHeight ? under : at.top - box.offsetHeight - 6}px`;
+}
+const badgeAt = event => event.target.closest?.("[data-tip]");
+for (const type of ["pointerover", "focusin"]) document.addEventListener(type, event => { const badge = badgeAt(event); if (badge) explain(badge); });
+document.addEventListener("focusout", event => { if (badgeAt(event)) explain(); });
+document.addEventListener("pointerout", event => { if (event.pointerType === "mouse" && badgeAt(event) && badgeAt(event) !== document.activeElement) explain(); });
+document.addEventListener("pointerdown", event => { if (!badgeAt(event) && $("[aria-describedby=asr-tip]")) explain(); });
+document.addEventListener("keydown", event => { if (event.key === "Escape" && $("[aria-describedby=asr-tip]")) explain(); });
+document.addEventListener("scroll", () => { const badge = $("[aria-describedby=asr-tip]"); if (badge) explain(badge); }, true);
+
 let expressive = true;
 function markerTools() {
   const explain = t("What do the markers mean?");
   return `<div class="asr-tools"><div class="paper-view" role="group" aria-label="${esc(t("Transcript markers"))}">
     <button type="button" aria-pressed="${expressive}" data-expressive="true">${t("Emotion-aware")}</button>
     <button type="button" aria-pressed="${!expressive}" data-expressive="false">${t("Clean text")}</button></div>
-    <details><summary aria-label="${esc(explain)}" title="${esc(explain)}">${icon("info")}<span>${explain}</span></summary><p>${t("Labels describe the tone of the words that follow. Pause markers show breaks in speech. Numbers show emphasis from 1 (light) to 3 (strong).")}</p></details></div>`;
+    <details><summary aria-label="${esc(explain)}" title="${esc(explain)}">${icon("info")}<span>${explain}</span></summary><p>${t("Labels describe the tone of the words that follow. Labels mark sounds heard in the recording. Pause markers show breaks in speech. Numbers show emphasis from 1 (light) to 3 (strong).")}</p></details></div>`;
 }
+
+const hasMarkers = take => take.lines.some(line => !line.words && line.word_level_annotations?.length);
+// Copy takes what is on the screen: the markers in the emotion-aware view, the words alone otherwise.
+export const copyText = take => (expressive && S.editing !== take.id && hasMarkers(take) ? FILES.markers : FILES.txt)(take).slice(0, -1);
 
 function paperLine(line, i, timed, edit) {
   const time = timed ? `<button type="button" data-at="${line.start}" aria-label="${esc(t("Play from {0}", clock(line.start)))}">${clock(line.start)}</button>` : "";
@@ -525,7 +556,7 @@ function paperHeading(take, timed, edit) {
     if (line.speaker) speakers.add(line.speaker);
     if (line.accent) accents.add(line.accent);
   }
-  const accent = accents.size ? `<span class="asr-accent">${esc(t("Accent · {0}", [...accents].join(", ").replaceAll("-", " ").replace(/\b[a-z]/g, c => c.toUpperCase())))}</span>` : "";
+  const accent = accents.size ? `<span class="asr-accent" tabindex="0" data-tip="${esc(t("The accent heard in the recording."))}">${esc(t("Accent · {0}", [...accents].join(", ").replaceAll("-", " ").replace(/\b[a-z]/g, c => c.toUpperCase())))}</span>` : "";
   if (take.seconds) info.push(clock(take.seconds));
   if (timed) info.push(take.lines.length === 1 ? t("1 segment") : t("{0} segments", take.lines.length));
   if (speakers.size) info.push(speakers.size === 1 ? t("1 speaker") : t("{0} speakers", speakers.size));
@@ -549,6 +580,7 @@ export function drawPaper() {
   el.transcript = take?.id;
   marked = [];
   paperFind = undefined;
+  $("#asr-tip")?.hidePopover?.(); // its badge is drawn anew
   if (!take) {
     el.innerHTML = `<div class="paper-heading"><h2>${t("Transcript")}</h2></div>
       <div class="paper-empty">${icon("speech")}<b>${t("Your transcript will appear here")}</b><p>${t("Record or choose a file to get started.")}</p></div>`;
@@ -557,7 +589,7 @@ export function drawPaper() {
   el.dataset.tone = take.tone;
   const searchable = !edit && !take.failed && (!take.done || take.lines.some(line => line.text.trim()));
   const find = searchable ? `<div id="transcript-find" role="search" aria-label="${esc(t("Transcript"))}" hidden><input type="search" id="find-transcript" aria-label="${esc(t("Find in transcript"))}" placeholder="${esc(t("Find in transcript"))}"><output aria-live="polite"></output><button type="button" class="chip" id="find-previous" aria-label="${esc(t("Previous match"))}">${t("Previous")}</button><button type="button" class="chip" id="find-next" aria-label="${esc(t("Next match"))}">${t("Next")}</button></div>` : "";
-  const markers = take.done && !take.failed && !edit && take.lines.some(line => !line.words && line.word_level_annotations?.length);
+  const markers = take.done && !take.failed && !edit && hasMarkers(take);
   el.innerHTML = paperHeading(take, timed, edit) + (markers ? markerTools() : "") + find + (!take.done ? `<p id="draft" dir="auto">${esc(take.text)}</p><p id="status" role="status"></p>`
     : take.failed ? `${problem(take.failed)}<button type="button" class="chip" data-tool="again">${icon("again")}${t("Transcribe again")}</button>`
     : !take.lines.length ? `<p>${t("No speech was found in this recording.")}</p>`
@@ -631,7 +663,7 @@ export function saveMenu() {
   const files = [];
   if (take.lines.length) files.push(["txt", markers ? t("Clean text") : t("Text")]);
   if (markers) files.push(["markers", t("Text with emotion markers"), "txt"]);
-  if (timed) files.push(["srt", t("Subtitles")], ["vtt", t("Subtitles for the web")], ["json", t("Everything, with times")]);
+  if (timed) files.push(["srt", t("Subtitles")], ["vtt", t("Subtitles for the web")], ["json", markers ? t("Everything, with times and markers") : t("Everything, with times")]);
   files.push(["sound", t("The sound"), take.format]);
   return files.map(([kind, name, format = kind]) => `<button type="button" data-save="${kind}"><b>${name}</b><small>${esc(format.toUpperCase())}</small></button>`).join("");
 }
@@ -644,10 +676,10 @@ export async function save(take, kind) {
 }
 export function transcriptCommand(take, m, view) {
   const timed = take.lines[0]?.start !== undefined, file = take.mic ? "recording.wav" : take.voice;
-  const set = timed && take.set.timestamps === "word" ? {...take.set, timestamps: "segment"} : take.set; // word times would put one word in each subtitle
-  if (view === "Command") return ["multimodal run", take.key, ...said(file, [...take.device ? [`--device ${take.device}`] : [], ...take.translate ? ["--task translate"] : [], ...Object.entries(set).map(([name, v]) => m.params[name]?.flag ? `${m.params[name].flag} ${quote(v)}` : `--set ${name}=${quote(v)}`), "-o", "transcript." + (timed ? "srt" : "txt")])].join(" ");
+  const set = {...take.set, ...timed && take.set.timestamps === "word" && {timestamps: "segment"}, ...take.set.diarizer && {diarizer: speakersFrom(m, take)}}; // word times would put one word in each subtitle
+  if (view === "Command") return ["multimodal run", take.key, ...said(file, [...sentDevice(take).device ? [`--device ${take.device}`] : [], ...take.translate ? ["--task translate"] : [], ...Object.entries(set).map(([name, v]) => m.params[name]?.flag ? `${m.params[name].flag} ${quote(v)}` : `--set ${name}=${quote(v)}`), "-o", "transcript." + (timed ? "srt" : "txt")])].join(" ");
   // curl reads "," and ";" in a file name as its own syntax, unless the name is quoted. --form-string takes a value as it is.
   const upload = quote(/[,;"]/.test(file) ? `file=@"${file.replace(/["\\]/g, "\\$&")}"` : `file=@${file}`);
   const curl = navigator.userAgent.includes("Windows") ? "curl.exe" : "curl"; // in Windows PowerShell "curl" is something else
-  return [`${curl} ${location.origin}/v1/audio/${take.translate ? "translations" : "transcriptions"}`, `-F model=${quote(take.key)}`, ...take.device ? [`-F device=${take.device}`] : [], `-F ${upload}`, ...form(m, take).map(([name, v]) => `--form-string ${quote(`${name}=${v}`)}`), `-F response_format=${timed ? "verbose_json" : "json"}`].join(" ");
+  return [`${curl} ${location.origin}/v1/audio/${take.translate ? "translations" : "transcriptions"}`, `-F model=${quote(take.key)}`, ...sentDevice(take).device ? [`-F device=${take.device}`] : [], `-F ${upload}`, ...form(m, take).map(([name, v]) => `--form-string ${quote(`${name}=${v}`)}`), `-F response_format=${timed ? "verbose_json" : "json"}`].join(" ");
 }

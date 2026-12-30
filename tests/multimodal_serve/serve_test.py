@@ -291,10 +291,12 @@ class Router:
             path = self.catalog / f"{VOICE}.json"
             manifest = json.loads(path.read_text())
             usual = manifest["precisions"]["q8_0"]
+            manifest["params"]["voice"].update(values=["Bruno"], default="Bruno")
             manifest["precisions"] = {
-                "q8_0": {**usual, "backends": ["cpu", "cuda"], "default_on": ["cpu", "cuda"]},
+                "q8_0": {**usual, "backends": ["cpu", "cuda"], "default_on": ["cpu", "cuda"], "voices": ["Bruno", "Otis"]},
                 "ternary": {**usual, "aliases": [], "backends": ["cuda"], "default_on": ["cuda"],
-                            "cuda_min_compute_capability": [7, 5], "backend_platforms": {"cuda": ["linux-x86_64"]}}}
+                            "voices": ["Bruno", "Willow"], "cuda_min_compute_capability": [7, 5],
+                            "backend_platforms": {"cuda": ["linux-x86_64"]}}}
             path.write_text(json.dumps(manifest))
         if short_card:  # both models' precision is one that a card short of memory leaves to the processor
             for model in (VOICE, "whisper"):
@@ -331,7 +333,8 @@ class Router:
             MM_SERVE_TEST_CRASH=crash,
             MM_SERVE_TEST_PRESSURE=pressure,
         )
-        env.pop("MULTIMODAL_CLOUD_URL", None)  # as a user starts it, unless a check gives an address
+        for name in ("MULTIMODAL_CLOUD_URL", "MULTIMODAL_CLOUD_WAITLIST"):
+            env.pop(name, None)  # as a user starts it, unless a check gives an address
         if "MM_SERVE_TEST_CLOUD" in os.environ:
             env["MULTIMODAL_CLOUD_URL"] = os.environ["MM_SERVE_TEST_CLOUD"]
         if queue_limit is not None:
@@ -1142,6 +1145,169 @@ def run_command(router, *args, env=None, audio_bytes=b"RIFF"):
     result = subprocess.run(command, capture_output=True, text=True, timeout=15, env={**router.start["env"], **(env or {})})
     assert result.returncode == 0, (args, result.returncode, result.stderr)
     return json.loads(out.read_text())["port"], result.stderr
+
+
+def playground_env(router, port):
+    # Test builds use this port, record the browser URL and shorten the helper's five minutes to one second.
+    env = dict(router.start["env"], MULTIMODAL_TEST_PLAYGROUND_PORT=str(port), MULTIMODAL_SYSTEM_ROOT=str(router.state))
+    for name in ("CI", "SSH_TTY", "SSH_CLIENT", "SSH_CONNECTION", "MULTIMODAL_MCP_CALL"):
+        env.pop(name, None)
+    return env
+
+
+def playground(router):
+    """Only open a page after binding it. The API alone and an explicit serve never open a browser."""
+    log = router.home / "browser.log"
+    with socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        port = occupied.getsockname()[1]
+        env = playground_env(router, port)
+        for args in (["--run-playground"], ["run", "--no-ui"], ["run", "--no-ui", "--json"]):
+            failed = subprocess.run([router.cli, *args], env=env, capture_output=True, timeout=10)
+            assert failed.returncode == 1 and not log.exists(), failed
+            assert (b"missing model" if "--json" in args else b"could not listen") in failed.stderr, failed
+        if os.name != "nt":  # another run that looks for a page at the same moment is not a server
+            import fcntl
+            with open(router.home / "serve" / f"{port}.page.lock") as looking:
+                fcntl.flock(looking, fcntl.LOCK_SH)
+                failed = subprocess.run([router.cli, "--run-playground"], env=env, capture_output=True, timeout=10)
+                assert failed.returncode == 1 and not log.exists(), failed
+        occupied.setblocking(False)
+        with suppress(BlockingIOError):
+            occupied.accept()[0].close()
+            raise AssertionError("a different program received a connection")
+
+        # Bare `run` moves to a free port and opens that one.
+        process = subprocess.Popen([router.cli, "run"], env=env, stderr=subprocess.PIPE,
+                                   creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        try:
+            deadline = time.monotonic() + 10
+            while not (log.exists() and log.read_text().endswith("\n")):
+                assert time.monotonic() < deadline and process.poll() is None, "no page on a free port"
+                time.sleep(0.05)
+            moved = int(log.read_text().splitlines()[-1].rsplit(":", 1)[1].strip("/"))
+            assert port < moved <= port + 10 or port > 65525, moved  # near by, so that the browser finds its results again
+        finally:
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            process.communicate(timeout=10)
+            log.unlink(missing_ok=True)
+
+    stop = signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT
+
+    @contextmanager
+    def start(*args, **changes):
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            page = SimpleNamespace(port=free.getsockname()[1])
+        env = playground_env(router, page.port)
+        if args[0] == "serve":
+            args += ("--port", str(page.port))
+        flags = router.start["creationflags"]
+        with subprocess.Popen([router.cli, *args], env={**env, **changes}, creationflags=flags,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+            try:
+                assert healthy_within(router, page.port)
+                yield process, page
+            finally:
+                if process.poll() is None:
+                    try:
+                        process.send_signal(stop)
+                        process.wait(timeout=6)
+                    except (OSError, subprocess.TimeoutExpired):
+                        process.kill()
+                        raise
+
+    with start("run") as (process, page):
+        url = f"http://127.0.0.1:{page.port}/"
+        assert get(page, "/")[0] == 200
+        time.sleep(1.3)  # foreground mode stays up, even with no page open
+        assert router.healthy(page.port) and log.read_text().splitlines() == [url]
+        # A later model run opens the same page again.
+        again = subprocess.run([router.cli, "--run-playground"], env=playground_env(router, page.port),
+                               capture_output=True, timeout=10)
+        assert again.returncode == 0 and log.read_text().splitlines() == [url, url], again
+        process.send_signal(stop)
+        output = process.communicate(timeout=6)[0]
+        assert process.returncode == 130 and url[:-1] in output and "Ctrl+C" in output, output
+    log.unlink()
+    with start("run", "--no-ui") as (process, page):
+        assert get(page, "/")[0] == 404 and get(page, "/v1/models")[0] == 200
+        process.send_signal(stop)
+        assert "open " not in process.communicate(timeout=6)[0]
+    with start("run", SSH_CONNECTION="remote") as (_, page):
+        assert get(page, "/")[0] == 200
+    with start("serve") as (_, page):
+        assert get(page, "/")[0] == 200
+    assert not log.exists()
+    with start("--run-playground") as (process, page):
+        with events(page):
+            time.sleep(1.3)
+            assert router.healthy(page.port) and log.read_text().splitlines() == [f"http://127.0.0.1:{page.port}/"]
+            assert not (router.home / "serve" / f"{page.port}.json").exists()
+        # A download belongs to the server even after the tab closes.
+        expect_accepted(Router.send(page, "POST", "/v1/models/pull", {"model": VOICE}))
+        try:
+            time.sleep(1.3)
+            assert process.poll() is None
+        finally:
+            router.mirror.flow.set()
+        assert process.wait(timeout=8) == 0
+        assert (router.files / Mirror.asset).read_bytes() == Mirror.payload
+
+
+def run_playground(router):
+    """A real foreground terminal opens one local page after success, without passing any model or file name."""
+    router.mirror.flow.set()
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    env = playground_env(router, port)
+    log = router.home / "browser.log"
+    audio, out = router.state / "private recording.wav", router.state / "out.json"
+    audio.write_bytes(b"RIFF")
+    command = [str(router.cli), "run", "whisper", str(audio), "-o", str(out)]
+    captured = subprocess.run(command, capture_output=True, env=env, timeout=15)
+    assert captured.returncode == 0 and json.loads(out.read_text())["port"], captured
+
+    def terminal(*args, failed=False, **changes):
+        # Set the controlling terminal in a fresh interpreter. The parent has a thread running the fixture mirror.
+        session = ("import fcntl, os, sys, termios; os.setsid(); fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
+                   "os.execv(sys.argv[1], sys.argv[1:])")
+        out.unlink(missing_ok=True)
+        master, slave = os.openpty()
+
+        def drain():  # macOS keeps a process from exiting until its terminal output is read.
+            with suppress(OSError):
+                while os.read(master, 4096):
+                    pass
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        try:
+            result = subprocess.run([sys.executable, "-c", session, *command, *args], stdin=slave, stdout=slave,
+                                    stderr=slave, env={**env, **changes}, timeout=15)
+            if failed:
+                assert result.returncode > 0 and not out.exists(), result
+            else:
+                assert result.returncode == 0 and json.loads(out.read_text())["port"], result
+        finally:
+            os.close(slave)
+            reader.join(5)
+            os.close(master)
+
+    terminal("--no-ui")
+    terminal("--set", "unknown_parameter=1", failed=True)
+    terminal("--json")
+    terminal("--quiet")
+    terminal(SSH_TTY="remote")
+    assert not log.exists()
+    terminal()
+    assert healthy_within(router, port)
+    assert get(SimpleNamespace(port=port), "/")[0] == 200
+    time.sleep(2)
+    assert log.read_text().splitlines() == [f"http://127.0.0.1:{port}/"]
+    assert not router.healthy(port), "the detached helper did not exit after the page closed"
 
 
 def run_uses_server(router):
@@ -2723,6 +2889,8 @@ def get(router, path):
         return response.status, response.headers, response.read()
 
 
+INVITES = "https://api.kittenml.com/v1/waitlist"  # no test sends anything there
+
 # nvidia-smi for one card, which has little memory free once the file `held` is there.
 HELD_SMI = """import os, sys
 from pathlib import Path
@@ -2773,6 +2941,28 @@ def devices_late(router):
     while (found := seen()) != (["cuda:0", "cpu"], ["q8_0", "ternary"]):
         assert time.monotonic() < deadline, found
         time.sleep(0.5)
+    # Each device now has a different default pack. The picker and both speech routes use that same choice.
+    def voices(selector):
+        return [v["id"] for v in expect_ok(router.request("/v1/audio/voices?model=" + selector))["voices"]]
+
+    assert voices(VOICE) == voices("test-voice:ternary") == ["Bruno", "Willow"]
+    assert [v["id"] for v in expect_ok(router.request("/v1/audio/voices"))["voices"]] == ["Bruno", "Otis", "Willow"]  # of both packs
+    assert voices(VOICE + "&device=cpu") == voices(VOICE + "-old") == voices(VOICE + ":q8_0") == ["Bruno", "Otis"]
+    for voice in ("bruno", "BRUNO", "DEFAULT", {"id": "bruno"}, "alloy", "Otis", "otis"):
+        sent = expect_ok(router.request(SPEECH, {"model": VOICE + ":q8_0", "input": "hello", "voice": voice}))["request"]
+        assert sent["voice"] == voice, sent
+    expect_error(router.request("/v1/generate", {
+        "model": VOICE + ":q8_0", "prompt": "hello", "params": {"voice": "bruno"},
+    }), 400)
+    expect_error(router.request(SPEECH, {"model": VOICE + ":ternary", "input": "hello", "voice": "bruno"}), 400)
+    for route, fields in (("/v1/generate", {"prompt": "hello", "params": {"voice": "Willow"}}),
+                          (SPEECH, {"input": "hello", "voice": "Willow"})):
+        expect_error(router.request(route, {"model": VOICE + ":q8_0", **fields}), 400)
+        sent = expect_ok(router.request(route, {"model": VOICE + ":ternary", **fields}))["request"]
+        assert sent["voice"] == "Willow", sent
+    expect_error(router.request("/v1/generate", {
+        "model": VOICE + ":ternary", "prompt": "hey", "params": {"voice": "unknown", "stream": True},
+    }), 400)
     print("The card was found once nvidia-smi answered, without a restart")
 
 
@@ -2879,7 +3069,8 @@ def page(router):
         assert body == source.read_bytes(), path
         assert "default-src 'self'" in headers["Content-Security-Policy"] and headers["X-Content-Type-Options"] == "nosniff"
         assert "media-src 'self' data: blob:;" in headers["Content-Security-Policy"], headers
-        assert "connect-src 'self' ws://127.0.0.1:* ws://localhost:*;" in headers["Content-Security-Policy"], headers
+        # The invite form for Cloud may reach one address, when the user sends it.
+        assert f"connect-src 'self' ws://127.0.0.1:* ws://localhost:* {INVITES};" in headers["Content-Security-Policy"], headers
         # The page works offline: it loads nothing from another host. The SVG namespace is a name, not an address.
         assert not re.search(rb"https?://", body.replace(b"http://www.w3.org/2000/svg", b"")), path
         assert path == "/" or path.encode() in get(router, "/")[2] + get(router, "/ui/transcribe.js")[2], path
@@ -3217,9 +3408,10 @@ def page_quiet(router):
     offers Cloud, and calls it only once a key is saved or, with a key from before, once the user opens it."""
     address = os.environ["MM_SERVE_TEST_CLOUD"]
     headers = get(router, "/")[1]
-    allowed = "connect-src 'self' ws://127.0.0.1:* ws://localhost:*" + (f" {address}" if address else "") + ";"
+    allowed = "connect-src 'self' ws://127.0.0.1:* ws://localhost:*" + (f" {address}" if address else "") + f" {INVITES};"
     assert allowed in headers["Content-Security-Policy"], headers
-    assert expect_ok(router.request("/v1/system")).get("cloud") == (address or None)
+    system = expect_ok(router.request("/v1/system"))
+    assert system.get("cloud") == (address or None) and system["waitlist"] == INVITES, system
     browser = shutil.which("google-chrome") or shutil.which("chromium")
     if not browser:
         return print("no browser here: the page was not opened")
@@ -3865,6 +4057,8 @@ def main():
         "ps_stop_loading": (ps_stop_loading, [], {}),
         "interrupt": (interrupt, [], {"mirror": True}),
         "run": (run_uses_server, [], {"mirror": True}),
+        "playground": (playground, [], {"missing": {VOICE, "whisper"}, "mirror": True}),
+        "run_playground": (run_playground, [], {"mirror": True}),
         "run_refused": (run_refused, ["--models", VOICE], {"mirror": True}),
         "run_short_card": (run_short_card, ["--models", VOICE], {"mirror": True, "short_card": True}),
         "ps_other_server": (ps_other_server, [], {}),

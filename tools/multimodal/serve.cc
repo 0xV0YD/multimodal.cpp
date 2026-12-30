@@ -17,6 +17,7 @@
 #include "../../server/src/speech_input.h"
 #include "../../server/src/util.h"
 #include "vc/audio.h"
+#include "vc/voice_alias.h"
 #ifndef CPPHTTPLIB_OPENSSL_SUPPORT
 #ifdef _WIN32
 #include "vc/windows_process.h"
@@ -908,6 +909,11 @@ class PullQueue {
     return jobs;
   }
 
+  bool busy() {
+    std::lock_guard lock(mutex_);
+    return !running_.empty() || !queue_.empty();
+  }
+
  private:
   bool waiting(const std::string& key) const { return std::find(queue_.begin(), queue_.end(), key) != queue_.end(); }
 
@@ -1537,6 +1543,11 @@ bool named_page(const httplib::Request& request) {
 // neither does it for a page named with --allow-origin.
 bool saved_voices_on = true;
 
+bool precision_voices(const Model& model) {
+    return std::any_of(model.precisions.begin(), model.precisions.end(),
+                       [](const auto& entry) { return !entry.second.voices.empty(); });
+}
+
 // The recording and the words of the saved voice that `fields` names, for a model that copies voices.
 std::optional<std::pair<std::string, std::string>> saved_for(const httplib::Request& request, const Model& model,
                                                              const json& fields) {
@@ -1673,7 +1684,7 @@ ForwardRequest generic_request(const httplib::Request& request, const Model& mod
         if (!present.contains(role) && std::find(required_on.begin(), required_on.end(), task) != required_on.end())
             invalid_proxy_input("missing required input '" + role + "'", "send inputs." + role + " as base64 or a public URL");
     }
-    if (const auto error = validate_request(model, params, present, task); !error.empty())
+    if (const auto error = validate_request(model, params, present, task, &precision); !error.empty())
         invalid_proxy_input(error, "see accepted tasks, inputs and params at GET /v1/models/" + model.id);
     for (const auto& [key, value] : params.items()) {
         const auto& param = model.params.at(key);
@@ -1886,6 +1897,27 @@ ForwardRequest map_request(const httplib::Request& request, const Model& model, 
             else if (voice->second.empty() && !copied.sound_only.empty() && !body.contains("reference_text") &&
                      body.value("control", json::object()).is_object())
                 body["control"].emplace("x_vector_only_mode", true);
+        }
+    }
+    if (speech && precision_voices(model) && body.contains("voice")) {
+        const auto& voice = body.at("voice");
+        const auto& id = voice.is_object() && voice.contains("id") ? voice.at("id") : voice;
+        if (id.is_string()) {
+            const auto& name = id.get_ref<const std::string&>();
+            const auto& preset = model.params.at("voice").def;
+            // The GGUF runner accepts "default" and its preset names in any case. Keep the client's spelling
+            // on this route. Ternary preset names are exact.
+            const bool any_case = precision.tag != "ternary";
+            auto known = name;
+            if (any_case)
+                for (const auto& listed : precision.voices)
+                    if (wire::case_ignore::equal(name, listed)) known = listed;
+            const bool use_default = any_case && (wire::case_ignore::equal(name, "default") ||
+                (preset.is_string() && wire::case_ignore::equal(name, preset.get_ref<const std::string&>())));
+            if (!name.empty() && !use_default && !vc::openai_voice(name)) {
+                if (const auto error = validate_request(model, json{{"voice", known}}, nullptr, {}, &precision); !error.empty())
+                    invalid_proxy_input(error, "see GET /v1/audio/voices?model=" + model.id + ":" + precision.tag);
+            }
         }
     }
     if (speech)
@@ -2172,6 +2204,14 @@ public:
         for (auto socket : active_) end_wait(socket);
     }
 
+    // An open page holds an event stream. Deferred inference keeps its client until the response is finished too.
+    bool stop_if_idle(Clock::time_point before) {
+        std::lock_guard lock(mutex_);
+        if (!active_.empty() || last_disconnect_ > before) return false;
+        httplib::Server::stop();
+        return true;
+    }
+
 private:
     bool defer_response(httplib::Stream& wire_stream, httplib::Request& request, httplib::Response& response) override {
         auto& stream = static_cast<ProxyStream&>(wire_stream);
@@ -2227,6 +2267,7 @@ private:
             delete client;
             std::lock_guard lock(mutex_);
             active_.erase(socket);
+            if (active_.empty()) last_disconnect_ = Clock::now();
             wire::shutdown_socket(socket);
             wire::close_socket(socket);
         });
@@ -2257,6 +2298,7 @@ private:
 
     std::mutex mutex_;
     std::unordered_set<socket_t> active_;
+    Clock::time_point last_disconnect_{};
     InferencePool inference_;
 };
 
@@ -3080,7 +3122,17 @@ std::string_view embedded(const unsigned char (&bytes)[N]) {
   return {reinterpret_cast<const char*>(bytes), N};
 }
 
-int serve_main(const CliOptions& args, const Catalog& catalog) {
+int serve_main(CliOptions args, const Catalog& catalog, Playground playground) {
+  const bool background = playground == Playground::background;
+  std::chrono::seconds playground_idle = 5min;
+#ifdef MM_TEST_QUEUE_LIMIT
+  if (playground != Playground::off) {
+    if (const char* port = std::getenv("MULTIMODAL_TEST_PLAYGROUND_PORT")) {
+      args.port = std::atoi(port);
+      playground_idle = 1s;
+    }
+  }
+#endif
   // The default precision follows the memory that is free now, before this server's own models take some.
   note_free_memory(select_device(args.device));
   if (args.device.empty()) {
@@ -3131,7 +3183,7 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
   server.set_payload_max_length(max_recording_mb << 20);
   server.allowed_origins = args.allow_origins;
   const auto bound_host = args.host.find(':') == std::string::npos ? args.host : "[" + args.host + "]";
-  const auto bound_authority = bound_host + ':' + std::to_string(args.port);
+  auto bound_authority = bound_host + ':' + std::to_string(args.port);
   bool local_only = true;
   server.set_pre_routing_handler([&](const httplib::Request& req, httplib::Response& res) {
     request_log = {};
@@ -3232,9 +3284,8 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
   // no page, because the router has no authentication.
   const std::string cloud = cloud_url();
   // Only the invite form can contact this first-party endpoint. No requests are made on page load.
-  std::string waitlist;
-  if (const char* enabled = std::getenv("MULTIMODAL_CLOUD_WAITLIST"); enabled && std::string_view(enabled) == "1")
-    waitlist = "https://cloud.kittenml.com/v1/waitlist";
+  std::string waitlist = "https://api.kittenml.com/v1/waitlist";
+  if (const char* set = std::getenv("MULTIMODAL_CLOUD_WAITLIST"); set && std::string_view(set) == "0") waitlist.clear();
 #ifdef MM_TEST_QUEUE_LIMIT
   if (const char* port = std::getenv("MULTIMODAL_TEST_WAITLIST_PORT"); port && *port &&
       std::string_view(port).find_first_not_of("0123456789") == std::string_view::npos)
@@ -3291,7 +3342,7 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
     return own ? *own : listed;
   };
   const auto pulled_precisions = [&](const Model& model) {
-    json pulled = json::array();
+    std::vector<std::string> pulled;
     for (const auto& [tag, listed] : model.precisions) {
       const auto& precision = served(listed);
       if (needs_conversion(model, precision) ? converted_any(precision, converted_dir(home, model, precision))
@@ -3402,9 +3453,10 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
     json_response(res, 200, {{"object", "list"}, {"data", std::move(listing)}});
   }); });
   // Open WebUI and other OpenAI-style clients fill their voice picker from this route.
-  server.Get("/v1/audio/voices", [&](const auto& req, auto& res) {
+  server.Get("/v1/audio/voices", [&](const auto& req, auto& res) { respond(res, [&] {
     const auto wanted = req.get_param_value("model");
     const Model* only = nullptr;
+    std::string tag;
     if (!wanted.empty()) {
       request_log.model = wanted;
       const auto colon = wanted.find(':');
@@ -3415,17 +3467,29 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
         return error_response(res, 404, "model '" + only->id + "' is unavailable on this router",
                               "ask the operator to include it in --models", "model_disabled");
       }
-      if (colon != wanted.npos && !only->precisions.contains(wanted.substr(colon + 1))) {
+      tag = colon == wanted.npos ? std::string(catalog.alias_precision(id)) : wanted.substr(colon + 1);
+      if (colon != wanted.npos && !only->precisions.contains(tag)) {
         return error_response(res, 400, "invalid model selector '" + wanted + "'", "use model[:precision]", "invalid_model");
+      }
+      if (tag.empty() && precision_voices(*only)) {
+        const auto device = device_for(device_value(req.get_param_value("device")), only);
+        tag = select_precision(*only, "", device).tag;
       }
     }
     std::set<std::string> names;
     bool copies = only && !voice_fields(*only).audio.empty();
     for (const auto* model : catalog.all()) {
-      if (only ? model != only : (!allowed.empty() && !allowed.contains(model->id)) || pulled_precisions(*model).empty())
-        continue;
-      if (const auto voice = model->params.find("voice"); model->kind == "speech" && voice != model->params.end())
-        names.insert(voice->second.values.begin(), voice->second.values.end());
+      if (model->kind != "speech" || (only ? model != only : !allowed.empty() && !allowed.contains(model->id))) continue;
+      // A named model can be inspected before download. Without a selector, combine installed packs only.
+      const auto tags = only ? std::vector{tag} : pulled_precisions(*model);
+      if (tags.empty()) continue;
+      if (const auto voice = model->params.find("voice"); voice != model->params.end()) {
+        for (const auto& key : tags) {
+          const auto* pack = key.empty() ? nullptr : &model->precisions.at(key);
+          const auto& values = pack && !pack->voices.empty() ? pack->voices : voice->second.values;
+          names.insert(values.begin(), values.end());
+        }
+      }
       copies |= !voice_fields(*model).audio.empty();
     }
     json voices = json::array();
@@ -3434,7 +3498,7 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
       for (const auto& name : saved_voices())
         if (!names.contains(name)) voices.push_back({{"id", name}, {"name", name}, {"saved", true}});
     json_response(res, 200, {{"voices", std::move(voices)}});
-  });
+  }); });
   server.Get("/v1/models/loaded", [&](const auto&, auto& res) {
     json_response(res, 200, {{"object", "list"}, {"data", runners.loaded()}});
   });
@@ -3915,15 +3979,59 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
 #ifdef SIGPIPE
   std::signal(SIGPIPE, SIG_IGN);
 #endif
-  if (!server.bind_to_port(args.host, args.port)) {
+  bool bound = server.bind_to_port(args.host, args.port);
+  if (!bound && playground == Playground::foreground && !args.no_ui) {
+    // `multimodal run` is for the page: take a free port, such as when the page of an earlier run still has this one.
+    // The next ones first: the browser keeps results and settings by address, so the page should not move about.
+    int port = args.port;
+    while (!bound && ++port <= args.port + 10 && port < 65536) {
+      server.httplib::Server::stop();  // a failed bind leaves it unusable until this
+      bound = server.bind_to_port(args.host, port);
+    }
+    if (!bound) {
+      server.httplib::Server::stop();
+      bound = (port = server.bind_to_any_port(args.host)) > 0;
+    }
+    if (bound) {
+      std::cerr << "note: port " << args.port << " is in use\n";
+      args.port = port;
+      bound_authority = bound_host + ':' + std::to_string(port);
+    }
+  }
+  // Held while a server on this computer shows the page at a port, so a later run can open that page again.
+  // A run that only looks shares the lock, so that two of them never take each other for that server.
+  const auto page_lock = [&](bool look) {
+    DownloadOptions wait;
+    wait.interrupted = [look, give_up = Clock::now() + 1s] { return look || Clock::now() > give_up; };
+    return lock_file(home / "serve" / (std::to_string(args.port) + ".page.lock"), wait, look);
+  };
+  if (!bound && background) {
+    try {
+      page_lock(true);
+    } catch (const DownloadError&) {
+      open_playground(args.port);
+      return 0;
+    }
+  }
+  if (!bound) {
     throw CliError(1, "could not listen on " + args.host + ":" + std::to_string(args.port),
-                   "another program may be using this port: try a different --port, or check --host");
+                   playground == Playground::off ? "another program may be using this port: try a different --port, or check --host" :
+                   "another program may be using this port: try multimodal serve --port 8001");
   }
   local_only = saved_voices_on = server.loopback_listener();
-  // `multimodal run` on this computer finds the server by this file. The lock shows that the server still runs.
+  const bool ipv4_local = server.ipv4_loopback_listener();
+  std::shared_ptr<void> shows_page;
+  if (!args.no_ui && ipv4_local) {
+    try {
+      shows_page = page_lock(false);
+    } catch (const std::exception&) {
+      // Without the lock, a later run does not open this page.
+    }
+  }
+  // The temporary Playground must never intercept later CLI jobs. Only advertise an explicit foreground server.
   std::shared_ptr<void> running;
   fs::path listing;
-  if (server.ipv4_loopback_listener()) {
+  if (!background && ipv4_local) {
     try {
       const auto stem = home / "serve" / std::to_string(args.port);
       DownloadOptions wait;
@@ -3940,20 +4048,36 @@ int serve_main(const CliOptions& args, const Catalog& catalog) {
   }
   const auto unlist = wire::scope_exit([&] {
     std::error_code ignored;
-    fs::remove(listing, ignored);
+    if (!listing.empty()) fs::remove(listing, ignored);
   });
   if (!args.quiet) {
     std::cerr << "serving  " << args.host << ':' << args.port << "   idle " << args.keep_alive
               << "   runner memory " << format_memory_gb(max_memory) << '\n';
     if (!args.no_ui && local_only) std::cerr << "open     http://" << bound_authority << '\n';
+    if (playground == Playground::foreground) std::cerr << "Press Ctrl+C to stop.\n";
   }
   StopThread watcher([&](StopToken stop) {
     while (!server.is_running() && !stop.stop_requested()) std::this_thread::sleep_for(2ms);
+    if (stop.stop_requested()) return;
+    if (playground != Playground::off && !args.no_ui && !interrupted.test(std::memory_order_relaxed)) {
+      // Open only a socket this process bound. Never probe or navigate to an occupied port.
+      const bool opened = ipv4_local && open_playground(args.port);
+      if (background && !opened) {
+        server.stop();
+        return;
+      }
+    }
+    auto last_busy = Clock::now();
     while (!stop.stop_requested()) {
       if (interrupted.test(std::memory_order_relaxed)) {
         runners.close();
         server.stop();
         return;
+      }
+      if (background) {
+        const auto now = Clock::now();
+        if (pulls.busy()) last_busy = now;
+        else if (now - last_busy >= playground_idle && server.stop_if_idle(now - playground_idle)) return;
       }
       runners.expire();
       std::this_thread::sleep_for(50ms);

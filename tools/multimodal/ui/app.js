@@ -1,6 +1,6 @@
 // The page of `multimodal serve`. Settings are drawn from the model catalog, so a new model needs no code here.
 import {setupLanguage, t} from "./i18n.js";
-import {again, cancelOpening, correct, drawDrop, drawPaper, drawRecorder, followText, history, micOpen, record, save, saveMenu, transcriptCommand, transcriptLine, useFiles} from "./transcribe.js";
+import {again, cancelOpening, copyText, correct, drawDrop, drawPaper, drawRecorder, followText, history, micOpen, record, save, saveMenu, transcriptCommand, useFiles} from "./transcribe.js";
 import {PICTURES, cancelAll, cancelCloud, create, drawRefs, drawShapes, drawStage, drawTiles, pickModel, pickSize, pictureCommand, pictureFacts, pictureTools, picturesBusy, resetPreview, sameDraftAfterDownload, setPreview, takeFiles, unref, usePicture} from "./pictures.js";
 import {choose as chooseTake, drawList, favour, listed, openLibrary, search, showTools, star, useLibrary} from "./library.js";
 import {assembleLines, cast, clipPCM, editableLines, editLine, joined, lineWav, plain, wavHeader} from "./cast.js";
@@ -182,6 +182,8 @@ const refresh = () => refreshing ??= (async () => {
   refreshing = null;
 })();
 const changingDevice = id => !!id && S.deviceChange?.id === id;
+// A saved result can name hardware that has gone since. It is then made again on Automatic.
+const sentDevice = take => S.models.get(take.model)?.devices?.includes(take.device) ? {device: take.device} : {};
 async function useDevice(id, device, wanted = () => true) {
   S.deviceChange?.controller.abort();
   if (device && !S.models.get(id).devices.includes(device)) device = ""; // a saved result can name hardware that has gone since
@@ -274,6 +276,8 @@ function follow() {
     if (event.state !== "done" || !asked && S.after?.key !== event.model) return;
     const request = asked || S.after;
     if (S.after?.key === event.model) S.after = null;
+    // Another task is open now than the one it was asked for on: nothing starts there, and it is said.
+    if (request.kind && S.kind !== request.kind) return note(request.kind === "transcription" ? t("Download complete. Open Transcribe to continue.") : t("Download complete. Review your changes and press Generate."));
     if (S.job || !S.model || changingDevice(S.model) || keyOf(S.model) !== event.model) return;
     // What was asked for with the download was asked of this computer: it never starts in Cloud.
     if (S.kind === "transcription") { if (S.files.length && !S.files.cloud) useFiles(S.files); }
@@ -421,10 +425,16 @@ const presetVoices = m => m.precisions?.[tagOf(m.id)]?.voices ?? m.params.voice?
 const voices = m => presetVoices(m).length > 1 ? presetVoices(m) : [];
 // "partial": the model often answers in the language it heard, so the page does not offer it.
 export const translates = m => m.tasks.includes("translate") && m.features.translation === "now";
-function diarizers(m) {
-  const models = S.modelListings?.get(S.runOn[m.id] ?? "");
-  return m.params.diarizer.values.map(id => models?.get(id)).filter(model =>
-    model?.precisions.some(p => p.id === model.default_precision && p.available && !p.needs_conversion));
+function diarizers(m, device = S.runOn[m.id] ?? "") {
+  const models = S.modelListings?.get(device);
+  return m.params.diarizer.values.map(id => models?.get(id)).filter(model => model?.precisions.some(p => p.available && !p.needs_conversion));
+}
+// The downloaded precision that runs here, the default one first. A name alone asks the server for the default one.
+const downloaded = model => [model.default_precision, ...model.pulled_precisions].find(tag =>
+  model.pulled_precisions.includes(tag) && model.precisions.some(p => p.id === tag && p.available));
+export function diarizerKey(m, id, device) {
+  const tag = diarizers(m, device).filter(model => model.id === id).map(downloaded)[0];
+  return tag ? `${id}:${tag}` : id;
 }
 export function speakerProblem(m) {
   if (!m.params.diarizer) return;
@@ -432,7 +442,7 @@ export function speakerProblem(m) {
   if (!id) return;
   const model = diarizers(m).find(model => model.id === id);
   if (!model) return {message: t("Speaker labels are unavailable on this device."), hint: t("Choose another device in Settings, or turn off Speaker labels.")};
-  if (!model.pulled_precisions.includes(model.default_precision)) return {message: t("{0} is not downloaded.", model.name), hint: t("Download it from Models first, or turn off Speaker labels in Settings.")};
+  if (!downloaded(model)) return {message: t("{0} is not downloaded.", model.name), hint: t("Download it from Models first, or turn off Speaker labels in Settings.")};
 }
 // KittenASR accepts names and codes. Offer its canonical_language codes, while keeping free entry for other spellings.
 const kittenLanguages = "ar cs da de el en es fa fi fil fr hi hu id it ja ko mk ms nl pl pt ro ru sv th tr vi yue zh".split(" ");
@@ -459,7 +469,7 @@ function field(m, name) {
     if (!models.length && !v) return "";
     const options = models.map(model => `<option value="${esc(model.id)}" ${model.id === v ? "selected" : ""}>${esc(model.name)}</option>`);
     if (v && !models.some(model => model.id === v)) options.push(`<option value="${esc(v)}" selected disabled>${t("Unavailable")}</option>`);
-    const missing = models.filter(model => !model.pulled_precisions.includes(model.default_precision)).map(model => model.name);
+    const missing = models.filter(model => !downloaded(model)).map(model => model.name);
     return `<label>${t("Speaker labels")}<select ${at} aria-describedby="diarizer-help"><option value="">${t("Off")}</option>${options.join("")}</select></label>`
       + `<p class="dim" id="diarizer-help">${missing.length ? esc(t("Download {0} from Models first.", missing.join(t(" or ")))) + " " : ""}${t("Speaker labels appear when the recording is finished.")}</p>`;
   }
@@ -546,10 +556,10 @@ function command(take, m) {
   if (S.view === "Command") {
     const options = Object.entries(take.set).map(([name, v]) => name === "voice" ? `--voice ${quote(v)}` : m.params[name]?.flag ? `${m.params[name].flag} ${quote(v)}` : `--set ${name}=${quote(v)}`);
     if (take.ref) options.push(`--in ${refRole(m)}=${quote(take.ref)}`);
-    if (take.device) options.push(`--device ${take.device}`);
+    if (sentDevice(take).device) options.push(`--device ${take.device}`);
     return ["multimodal run", take.key, ...said(take.text, [...options, "-o", "speech." + take.format])].join(" ");
   }
-  const body = {model: take.key, ...take.device && {device: take.device}, input: take.text, response_format: take.format, ...fields(m, take.set)};
+  const body = {model: take.key, ...sentDevice(take), input: take.text, response_format: take.format, ...fields(m, take.set)};
   if (take.ref) body.reference_audio_b64 = "...";
   return `${curlJson("/v1/audio/speech", body)} -o speech.${take.format}`;
 }
@@ -999,7 +1009,7 @@ async function speakEditable(text = box.value.trim(), previous = null) {
   isCold(at.job);
   try {
     const inputs = take.ref ? await speechInputs(m, reference, referenceText) : undefined;
-    const body = {model: take.key, ...take.device && {device: take.device}, params: {...all, response_format: "wav"}, inputs};
+    const body = {model: take.key, ...sentDevice(take), params: {...all, response_format: "wav"}, inputs};
     for (const [index, line] of lines.entries()) {
       at.job.doing = t("Making line {0} of {1}", index + 1, lines.length);
       clips.set(line.id, await makeLine(m, body, line, take.rate, stop.signal));
@@ -1021,9 +1031,9 @@ async function speakEditable(text = box.value.trim(), previous = null) {
 }
 
 const isCold = job => job.take.cloud || api("/v1/models/loaded").then(r => r.json()).then(({data}) => {
-  const {key, model, device} = job.take, m = S.models.get(model);
+  const {key, model} = job.take, m = S.models.get(model);
   if (!m) return;
-  const place = device ?? placeOf(m, m.precisions.find(p => `${m.id}:${p.id}` === key) ?? m);
+  const place = sentDevice(job.take).device ?? placeOf(m, m.precisions.find(p => `${m.id}:${p.id}` === key) ?? m);
   job.cold = !data.some(x => x.id === key && x.device === place && x.state !== "loading");
 }, () => {});
 const base64 = bytes => { let text = ""; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(text); };
@@ -1094,7 +1104,7 @@ async function remakeLine(take, line, signal) {
   let set = take.lineEdit.params;
   if (take.lineEdit.reference && !take.ref && take.set.voice) set = lineSet(m, set, take.set.voice);
   const inputs = !line.voice && take.ref ? await speechInputs(m, S.ref, S.refText) : undefined;
-  const body = {model: take.key, ...take.device && {device: take.device}, params: {...set, response_format: "wav"}, inputs};
+  const body = {model: take.key, ...sentDevice(take), params: {...set, response_format: "wav"}, inputs};
   return makeLine(m, body, line, take.rate, signal);
 }
 
@@ -1391,7 +1401,7 @@ function renderSpeechProgress() {
   const {take, began, stop} = job;
   // Match this request, even if the user has already chosen a different model for the next one.
   const model = S.models.get(take.model);
-  const device = take.device ?? model?.precisions?.find(p => `${take.model}:${p.id}` === take.key)?.device ?? model?.device;
+  const device = sentDevice(take).device ?? model?.precisions?.find(p => `${take.model}:${p.id}` === take.key)?.device ?? model?.device;
   const loaded = !take.cloud && S.loaded?.models?.find(m => m.id === take.key && m.device === device);
   const loading = !take.seconds && (loaded ? loaded.state === "loading" : job.cold);
   const streaming = live.take === take && take.first != null;
@@ -1590,7 +1600,7 @@ function drawVoices() {
   if (S.kind in PICTURES) { if (m) { drawRefs(m); swap($("#voices"), drawShapes(m)); } return; }
   $("#voice-find").hidden = all.length <= 12;
   $("#voice-find").value = "";
-  swap($("#voices"), (m ? drawCopy(m) : "") + (all.length ? `<h2 id="voice-count" aria-live="polite">${t("{0} voices", all.length)}</h2><div class="cards">${all.map((x, i) => { const [name, region] = voiceName(x); return `<button type="button" data-voice="${esc(x)}" data-tone="${i % TONES}" aria-pressed="${x === value(m, "voice")}"><span><b${vietnamese(name)}>${esc(name)}</b> <small>${region}</small></span>${glyph(x)}</button>`; }).join("")}</div><p class="dim" id="voice-none" hidden>${t("No voice matches.")}</p>` : ""));
+  swap($("#voices"), (m ? drawCopy(m) : "") + (all.length ? `<h2 id="voice-count" aria-live="polite">${t("{0} voices", all.length)}</h2><div class="cards">${all.map((x, i) => { const [name, region] = voiceName(x); return `<button type="button" data-voice="${esc(x)}" data-tone="${i % TONES}" aria-pressed="${x === value(m, "voice")}"><span><b${vietnamese(name)}>${esc(name).replace(/(\p{Ll})(?=\p{Lu})/gu, "$1<wbr>")}</b> <small>${region}</small></span>${glyph(x)}</button>`; }).join("")}</div><p class="dim" id="voice-none" hidden>${t("No voice matches.")}</p>` : ""));
   drawCast();
 }
 function filterVoices(text) {
@@ -2159,6 +2169,8 @@ function show(kind) { // every kind shares one layout
   drawBox();
   select(current(), kind);
   tick();
+  // Files that waited for a download which ended while another screen was open.
+  if (kind === "transcription" && S.files.length && !S.files.cloud && !S.transcription.job && ready(S.model, false)) useFiles(S.files);
 }
 function route() {
   S.deviceChange?.controller.abort();
@@ -2228,7 +2240,7 @@ async function useTool(take, tool) {
     ($("#mic-action button:enabled") ?? $("#file"))?.focus();
   }
   else if (take.kind === "transcription" && tool === "edit") { S.editing = S.editing ? null : take.id; drawPaper(); drawPlayer(); if (S.editing) $("#paper [data-line]").focus({preventScroll: true}); }
-  else if (tool === "copy") navigator.clipboard.writeText(take.lines.map(transcriptLine).join("\n")).then(() => note(t("Copied.")), () => note(t("The browser did not allow copying.")));
+  else if (tool === "copy") navigator.clipboard.writeText(copyText(take)).then(() => note(t("Copied.")), () => note(t("The browser did not allow copying.")));
   else if (take.kind === "transcription" && tool === "save") { if (S.menu === "save") closeMenu("save"); else openMenu("save"); }
   else if (tool === "again" && !S.job && await restore(take) && inCloud(take.model) === !!take.cloud) { // unless moved meanwhile
     if (!has(S.model, tagOf(S.model)) || (!take.cloud && blocked(precisionOf(S.model)))) {
@@ -2267,7 +2279,7 @@ function discard(gone) {
 }
 
 document.addEventListener("click", async event => {
-  const spot = event.target.closest("[data-at]"), button = event.target.closest("button");
+  const spot = !event.target.closest("[data-tip]") && event.target.closest("[data-at]"), button = event.target.closest("button");
   if (spot && getSelection().isCollapsed) return play(current(), Number(spot.dataset.at)); // a word or a line of a transcript
   if (!button) return;
   const d = button.dataset, el = button.closest("[id^='t-']"), take = el ? S.takes.find(t => "t-" + t.id === el.id) : d.tool && current();
@@ -2353,8 +2365,8 @@ document.addEventListener("click", async event => {
   else if (d.act === "pull-go") {
     S.problem = null;
     const key = keyOf(S.model);
-    S.after = {key};
-    if (S.kind in PICTURES) S.after = box.value.trim() && $("#after-download:not([hidden])") ? {key, sameDraft: sameDraftAfterDownload()} : null;
+    S.after = {key, kind: S.kind};
+    if (S.kind in PICTURES) S.after = box.value.trim() && $("#after-download:not([hidden])") ? {key, kind: S.kind, sameDraft: sameDraftAfterDownload()} : null;
     if (S.kind === "speech") openLive(S.manifests[S.model].outputs.sample_rate);
     pull(key);
   }
@@ -2558,9 +2570,30 @@ sheet.addEventListener("toggle", ({newState}) => {
   if (newState === "open") {
     const search = $("#voice-find");
     if (search.value) { search.value = ""; filterVoices(""); }
-    $('#voices [aria-pressed="true"]')?.scrollIntoView({block: "nearest"});
+    const chosen = $('#voices [aria-pressed="true"]');
+    chosen?.scrollIntoView({block: "nearest"});
+    // A keyboard goes on inside the sheet. A touch screen gets no search focus: that would raise its keyboard.
+    (matchMedia("(pointer:fine)").matches && !search.hidden ? search : chosen)?.focus({preventScroll: true});
   }
-  else { stopMic(); quiet(); } // a microphone does not go on where nobody sees it
+  else {
+    stopMic(); quiet(); // a microphone does not go on where nobody sees it
+    if (document.activeElement === document.body || sheet.contains(document.activeElement)) $("#c-voice")?.focus({preventScroll: true}); // the button that opened it was redrawn
+  }
+});
+// In the voice list, Enter in the search takes the first match and the arrows move between voices.
+sheet.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  const search = $("#voice-find"), cards = $$("[data-voice]").filter(card => !card.hidden), at = cards.indexOf(event.target);
+  if (event.target === search) {
+    if (event.key === "Enter") { event.preventDefault(); if (search.value.trim()) cards[0]?.click(); }
+    else if (event.key === "ArrowDown") { event.preventDefault(); cards[0]?.focus(); }
+    return;
+  }
+  if (at < 0 || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  const columns = cards.filter(card => card.offsetTop === cards[0].offsetTop).length, rtl = document.dir === "rtl" ? -1 : 1;
+  const step = {ArrowUp: -columns, ArrowDown: columns, ArrowLeft: -rtl, ArrowRight: rtl}[event.key];
+  (cards[at + step] ?? (event.key === "ArrowUp" && !search.hidden ? search : null))?.focus();
 });
 addEventListener("hashchange", route);
 addEventListener("pagehide", () => { if (S.transcription.opening) { cancelOpening(); drawBox(); } });
@@ -2578,6 +2611,18 @@ setupLanguage();
 theme();
 side(false);
 matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => theme());
+// A reload keeps what was typed on each screen, in this tab. A box left empty stays empty.
+addEventListener("pagehide", () => {
+  const texts = Object.fromEntries(Object.keys(ASK).map(kind => [kind, S.typing === kind ? box.value : S[kind].text]));
+  try {
+    sessionStorage.removeItem("drafts"); // a text too long to keep does not leave an older one
+    sessionStorage.setItem("drafts", JSON.stringify(texts));
+  } catch { /* private window */ }
+});
+try {
+  const texts = JSON.parse(sessionStorage.getItem("drafts"));
+  for (const kind in ASK) if (typeof texts?.[kind] === "string") S[kind].text = texts[kind];
+} catch { /* nothing to bring back */ }
 const restored = records("readonly", takes => takes.getAll()).catch(() => []).then(kept => {
   S.takes = kept;
   for (const kind in FIRST_MODEL) S[kind].on = kept.findLast(t => t.kind === kind)?.id;
@@ -2589,7 +2634,7 @@ route();
 setInterval(drawRequests, 2000);
 if (S.page === "models") show(S.kind);
 follow();
-export {$, $$, S, TONES, WORDLESS, amend, api, base64, choose, clock, curlJson, current, decode, discard, download, drawBox, drawDock, drawEmpty, drawPlayer, drawTake, drawTakes, drawVoices, drop, esc, eventsOf, fields, fileName, giveBack, glyph, grow, has, hush, icon, isCold, isRefText, keep, keyOf, letters, list, loadPictures, manifest, measure, meterOf, note, params, path, play, problem, quote, said, ready, records, refRequired, refRole, renameVoice, select, soundOf, squeeze, tagOf, tick, tool, useDevice, value, wavHeader, who};
+export {$, $$, S, TONES, WORDLESS, amend, api, base64, choose, clock, curlJson, current, decode, discard, download, drawBox, drawDock, drawEmpty, drawPlayer, drawTake, drawTakes, drawVoices, drop, esc, eventsOf, fields, fileName, giveBack, glyph, grow, has, hush, icon, isCold, isRefText, keep, keyOf, letters, list, loadPictures, manifest, measure, meterOf, note, params, path, play, problem, quote, said, ready, records, refRequired, refRole, renameVoice, select, sentDevice, soundOf, squeeze, tagOf, tick, tool, useDevice, value, wavHeader, who};
 
 // Never include a prompt, recording, model choice or API key in an invite request.
 {
