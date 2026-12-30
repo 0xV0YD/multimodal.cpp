@@ -74,7 +74,7 @@ def write_manifests(catalog):
             "schema": "multimodal.model.v1",
             "id": model,
             "aliases": aliases,
-            "name": model,
+            "name": "Qwen3-TTS 12Hz CustomVoice" if model == VOICE else model,
             "kind": kind,
             "runner": RUNNERS[model],
             "server_model": RUNNERS[model],
@@ -3049,6 +3049,15 @@ def page_cloud_stop(router):
         if sent():
             wrong.append(("the end of a download sent its text to Cloud", sent()))
 
+        # The model name and the destination must fit beside each other even on a phone.
+        for width in (390, 320):
+            until.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 844, "deviceScaleFactor": 1, "mobile": True})
+            until(f"innerWidth === {width} && !!document.querySelector('#c-model .tag')")
+            fits = until("""String([...document.querySelectorAll('#c-model span, #c-model .tag')].every(
+                el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1))""")
+            assert fits == "true", f"clipped model or destination at {width}px"
+        until.send("Emulation.clearDeviceMetricsOverride", {})
+
         def queue_up():  # while Cloud starts, one request of each kind waits and another waits behind it
             Cloud.status["state"] = "starting"
             Cloud.seen.clear()
@@ -3299,8 +3308,8 @@ def page_old_card(router):
         # Search finds it before anything is chosen.
         until("""document.dispatchEvent(new KeyboardEvent("keydown", {key: "k", ctrlKey: true, bubbles: true})),
                  !!document.querySelector("#go-to")""")
-        until(f"""(field => (field.value = "{VOICE}", field.dispatchEvent(new Event("input", {{bubbles: true}})),
-                   [...document.querySelectorAll("#places [role=option]")].some(place => place.textContent === "{VOICE}Download")))
+        until(f"""(field => (field.value = {json.dumps(listed["name"])}, field.dispatchEvent(new Event("input", {{bubbles: true}})),
+                   [...document.querySelectorAll("#places [role=option]")].some(place => place.textContent === {json.dumps(listed["name"] + "Download")})))
                    (document.querySelector("#go-to"))""")
         # The list of models offers it, and picking it there puts it on the processor.
         until("""location.hash = "create", document.querySelector("#c-model") && document.querySelector("#alert").textContent.includes(
