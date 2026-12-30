@@ -1367,6 +1367,7 @@
           ["git", "-C", "${downloads}/audio.cpp", "apply", "${root}/models/ggml_tts/sdk-omnivoice-thread-order.patch"],
           ["git", "-C", "${downloads}/audio.cpp", "apply", "${root}/models/ggml_tts/sdk-omnivoice-speed.patch"],
           ["git", "-C", "${downloads}/audio.cpp", "apply", "--ignore-whitespace", "--whitespace=nowarn", "--directory=external/ggml", "${root}/tools/ggml_cuda_report_failure.patch"],
+          ["git", "-C", "${downloads}/audio.cpp", "apply", "--ignore-whitespace", "--whitespace=nowarn", "--directory=external/ggml", "${root}/tools/audiocpp_ggml_cuda_flash_f32_sums.patch"],
           ["git", "-C", "${downloads}/audio.cpp", "apply", "${root}/models/ggml_tts/sdk-drama-long-text.patch"],
           ["git", "-C", "${downloads}/audio.cpp", "apply", "${root}/models/ggml_tts/sdk-cpu-attention-chunks.patch"],
           ["git", "-C", "${downloads}/audio.cpp", "apply", "--ignore-whitespace", "--whitespace=nowarn", "${root}/tools/audiocpp_windows_no_cufft.patch"],

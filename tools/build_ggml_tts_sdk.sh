@@ -132,6 +132,11 @@ if [[ $variant != stock ]]; then
     git -C "$source" apply --ignore-whitespace --whitespace=nowarn --directory=external/ggml \
       "$tool_dir/ggml_cuda_report_failure.patch"
   fi
+  if [[ $backend == cuda ]]; then
+    # Flash attention adds V*softmax in FP16: 13% off at 32k keys (long generations) without this.
+    git -C "$source" apply --ignore-whitespace --whitespace=nowarn --directory=external/ggml \
+      "$tool_dir/audiocpp_ggml_cuda_flash_f32_sums.patch"
+  fi
 fi
 # "test" (PR CI, cpu, models "omnivoice;fish_drama3"): only the tests that a seed's audio does not follow the thread
 # count. They need the patched ggml and one header, not the engine.
