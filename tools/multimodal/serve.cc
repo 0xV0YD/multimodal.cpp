@@ -1030,7 +1030,8 @@ void log_request(const httplib::Request& req, const httplib::Response& res) {
     recent.list.push_front(std::move(entry));
     if (recent.list.size() > 100) recent.list.pop_back();
   }
-  if (req.path == "/v1/requests" && res.status == 200) return;  // an open list on the page asks every two seconds
+  // The page asks for these by itself: an open list every two seconds, and a hidden tab every minute.
+  if ((req.path == "/v1/requests" || req.path == "/health") && res.status == 200) return;
   std::ostringstream out;
   out << log_field(req.method) << ' ' << log_field(req.path)
       << "  model=" << log_field(request_log.model) << "  runner=" << request_log.start

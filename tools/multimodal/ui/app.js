@@ -426,7 +426,8 @@ const voices = m => presetVoices(m).length > 1 ? presetVoices(m) : [];
 // "partial": the model often answers in the language it heard, so the page does not offer it.
 export const translates = m => m.tasks.includes("translate") && m.features.translation === "now";
 function diarizers(m, device = S.runOn[m.id] ?? "") {
-  const models = S.modelListings?.get(device);
+  // A transcript can come from a device that was chosen before a reload: the list for Automatic still knows its files.
+  const models = S.modelListings?.get(device) ?? S.modelListings?.get("");
   return m.params.diarizer.values.map(id => models?.get(id)).filter(model => model?.precisions.some(p => p.available && !p.needs_conversion));
 }
 // The downloaded precision that runs here, the default one first. A name alone asks the server for the default one.
@@ -2606,6 +2607,8 @@ document.addEventListener("visibilitychange", () => {
   events = null;
   store.set("settings", JSON.stringify([S.values, S.format, S.picked, S.runOn, S.before]));
 });
+// The server of a model run ends five minutes after its last connection: a hidden tab still says every minute that it is open.
+setInterval(() => { if (document.hidden) fetch("/health").catch(() => {}); }, 60_000);
 
 setupLanguage();
 theme();

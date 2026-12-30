@@ -1557,6 +1557,16 @@ bool open_after_run(const CliOptions& options) noexcept try {
 } catch (...) {
   return false;
 }
+
+// The helper stays after its command, so it must not keep that folder, USB stick or network drive in use.
+void leave_folder() {
+  // From another folder a relative path in the environment would lead elsewhere.
+  for (const auto* name : {"MULTIMODAL_HOME", "MULTIMODAL_CATALOG_DIR", "MULTIMODAL_RUNNER_DIR", "MULTIMODAL_FFMPEG",
+                           "HF_HOME", "HF_TOKEN_PATH", "CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR"})
+    if (const auto* path = std::getenv(name); path && *path && fs::path(path).is_relative()) return;
+  std::error_code ignored;
+  fs::current_path(frontend_binary().root_path(), ignored);
+}
 #endif
 
 }  // namespace
@@ -1572,6 +1582,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--run-playground") {
       if (!desktop_session()) return 1;
       check_cpu();
+      leave_folder();
       return serve_main({}, Catalog::load(catalog_dir()), Playground::background);
     }
 #endif

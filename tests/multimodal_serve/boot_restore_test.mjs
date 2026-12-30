@@ -85,6 +85,20 @@ console.log("PASS a saved device that is gone falls back to Automatic");
 }
 console.log("PASS a result from a device that is gone is made again without it");
 
+// A hidden tab gives its event stream back, but the server of a model run must not end while the page is open.
+{
+  const code = source.slice(source.indexOf("setInterval(() => { if (document.hidden)"), source.indexOf("setupLanguage();\n"));
+  const asked = [], document = {hidden: false};
+  let tick, wait;
+  new Function("setInterval", "document", "fetch", code)((run, ms) => { tick = run; wait = ms; }, document, async path => { asked.push(path); throw Error("no server"); });
+  tick();
+  assert.deepEqual(asked, []);
+  document.hidden = true;
+  tick();
+  assert.deepEqual([asked, wait <= 120_000], [["/health"], true]);
+}
+console.log("PASS a hidden tab keeps the server of a model run");
+
 // Download and generate: with another task open when the download ends, nothing starts and the page says why.
 {
   const code = source.slice(source.indexOf("let events = null;"), source.indexOf("const active = pull =>"));

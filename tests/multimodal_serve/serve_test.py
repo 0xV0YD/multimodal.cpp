@@ -1245,6 +1245,8 @@ def playground(router):
             time.sleep(1.3)
             assert router.healthy(page.port) and log.read_text().splitlines() == [f"http://127.0.0.1:{page.port}/"]
             assert not (router.home / "serve" / f"{page.port}.json").exists()
+            if sys.platform == "linux":  # it leaves the caller's folder, so that a USB stick can be taken out
+                assert os.readlink(f"/proc/{process.pid}/cwd") == "/"
         # A download belongs to the server even after the tab closes.
         expect_accepted(Router.send(page, "POST", "/v1/models/pull", {"model": VOICE}))
         try:
