@@ -12,6 +12,8 @@ multimodal serve
 
 Open http://127.0.0.1:8000. The sidebar has **Playground** (text to speech and speech to text), **Images**, **Video** and **Models**. A new install has no models: each screen offers one to download, and **Models** lists the rest.
 
+Choose English, Español, 简体中文 or العربية beside the globe in the sidebar. Save your work first. Changing the interface language reloads the page.
+
 ## Speech
 
 Pick a model and a voice, type the text and press **Generate**. With models that can stream, choose WAV to hear speech while it is made.
@@ -50,7 +52,7 @@ Describe what you want and press **Run**. The page shows each step while it work
 - A finished picture can start a video with **Make a video from it**.
 - A saved picture keeps its model, prompt, seed and settings. Drop or choose it on the Images screen, with nothing in the box, to bring them back. With words or a picture already there, it is added as a picture to work from. The pictures an edit started from are not kept: add them again.
 - To share a picture without its prompt, clear **Keep these settings in the picture** in the settings before you make it. Videos and recordings do not keep their settings.
-- A video can start from a first frame, and LTX-2.5 also takes a last frame. **Continue from the last frame** makes the next clip.
+- A video can start from a first frame, and LTX-2.5 also takes a last frame. **Continue from the last frame** sets the first frame of the next clip. Describe it and press **Run**.
 
 ![The Video screen with a finished clip and the picture it continues from](ui/video.png)
 

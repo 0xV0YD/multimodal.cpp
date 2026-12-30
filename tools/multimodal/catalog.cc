@@ -234,7 +234,12 @@ Model load_model(const std::filesystem::path& path) {
     };
     if (const auto peaks = entry.find("memory_by_backend"); peaks != entry.end()) {
       for (const auto& [backend, peak] : peaks->items())
-        precision.memory_by_backend.emplace(backend, memory_peak(peak));
+        if (!backend.ends_with("-windows")) precision.memory_by_backend.emplace(backend, memory_peak(peak));
+      // "cuda-windows": a Windows runner with other settings ("cuda-windows" in server_config) uses other memory.
+      if (std::string_view(cpu_platform()) == "windows")
+        for (const auto& [backend, peak] : peaks->items())
+          if (backend.ends_with("-windows"))
+            precision.memory_by_backend.insert_or_assign(backend.substr(0, backend.size() - 8), memory_peak(peak));
     }
     if (const auto peaks = entry.find("cpu_memory_by_platform"); peaks != entry.end() && contains(precision.backends, "cpu")) {
       if (const auto peak = peaks->find(cpu_platform()); peak != peaks->end())
@@ -918,6 +923,17 @@ bool converted(const Precision& precision, std::string_view backend, const std::
     if (!path.starts_with("..") && !std::filesystem::exists(dir / path, error)) return false;
   for (const auto& extra : conversion_extras(precision, backend))
     if (!std::filesystem::exists(dir / extra, error)) return false;
+  // Mithi shares the text front end across devices, but each engine reads different weights.
+  if (precision.runner == "mithi") {
+    const auto has = [&](const char* name) { return std::filesystem::is_regular_file(dir / name, error); };
+    if (backend == "cuda") return has("mithi.vcmp");
+    if (backend == "rocm") return has("mithi.json") && has("mithi.safetensors");
+    if (backend == "cpu") {
+      if (!has("manifest.json") || !has("mithi_decoder_fp32_arch.json")) return false;
+      if (std::string_view(cpu_platform()) != "android-arm64" && has("mithi-v1-flash-cpu.gguf")) return true;
+      return has("mithi_small.msw") && has("mithi_decoder_fp32.bin");
+    }
+  }
   return true;
 }
 
@@ -949,6 +965,8 @@ json runner_config(const Model& model, const Precision& precision, std::string_v
   entry.erase("$card");
   apply_backend_patch(entry, patches, backend);
   apply_patch(entry, cards, card);
+  // A GPU can need other settings on Windows, where an engine can be less tested ("cuda-windows").
+  if (std::string_view(cpu_platform()) == "windows") apply_patch(entry, patches, std::string(backend) + "-windows");
   if (backend == "cpu") patch_cpu_platform(entry, cpu_patches);
   auto engine = entry.value("$engine", json::object());
   entry.erase("$engine");
@@ -1153,7 +1171,9 @@ std::string render_show(const Model& model) {
   if (!model.license_url.empty()) details.push_back({"License URL", model.license_url});
   if (!model.text_encoders.empty()) details.push_back({"Text encoders", join(model.text_encoders) + " (--text-encoder)"});
   if (model.accepts_local_weights())
-    details.push_back({"Local weights", "--set weights=FILE (run only, GGUF matching the selected precision)"});
+    details.push_back({"Local weights", model.id == "kokoro"
+        ? "--set weights=FILE (run only, matching GGUF with FILE.sha256)"
+        : "--set weights=FILE (run only, GGUF matching the selected precision)"});
   table(out, details);
 
   out << "\nPRECISIONS\n";
