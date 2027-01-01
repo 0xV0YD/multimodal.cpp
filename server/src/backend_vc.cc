@@ -224,6 +224,7 @@ class VcBackend final : public Backend {
     expression_tags_ = cfg.value("expression_tags", plugin_ == "kitten2" || plugin_ == "kitten-tts-2-gguf");
     parts_go_on_ = cfg.value("parts_go_on", plugin_ == "qwen3-tts-design-native");
     default_voice_ = str("default_voice");
+    asr_precision_selector_ = str("precision_selector");
     effective_ = {{"model", name_}, {"model_revision", info_.revision}, {"engine_version", MM_GIT_SHA}};
     for (const char* key : {"dtype", "quant"}) {
       const auto value = str(key);
@@ -1261,6 +1262,8 @@ class VcBackend final : public Backend {
                         {"language", r.language},
                         {"duration", duration}};
             auto effective = effective_;
+            if (!asr_precision_selector_.empty() && r.asr.precision_selector == asr_precision_selector_)
+              effective["model"] = asr_precision_selector_;
             effective["temperature"] = r.asr.temperature;
             effective["language"] = r.asr.language.empty() ? r.language : r.asr.language;
             effective["cache"] = false;
@@ -1295,6 +1298,7 @@ class VcBackend final : public Backend {
   mm_model_id model_ = 0;
   mm_model_info info_{};
   json effective_;
+  std::string asr_precision_selector_;
   int rate_ = 24000;
   size_t max_input_chars_ = 50000;
   bool expression_tags_ = false;  // KittenTTS 2: [sad], <sigh> and (((word))) in the text
