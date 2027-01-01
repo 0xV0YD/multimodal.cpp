@@ -34,6 +34,7 @@
     }
   },
   "file_revisions": {
+    "Smart-Turn-v3-GGUF/smart-turn-v3.2-f32.gguf": "4fbbcb5b665dcda7f8fb90b757c5cb61a9a78de3",
     "ACE-Step-1.5-GGUF/LICENSE-text-encoder.txt": "85bac6f379bc99f6070509416c22f6392eaa036a",
     "ACE-Step-1.5-GGUF/LICENSE.md": "85bac6f379bc99f6070509416c22f6392eaa036a",
     "ACE-Step-1.5-GGUF/NOTICE-text-encoder.txt": "85bac6f379bc99f6070509416c22f6392eaa036a",
@@ -560,6 +561,7 @@
     "Wan2.2-T2V-A14B-GGUF/wan2.2-t2v-a14b-low-noise-q8_0.gguf": "699e1d93418d974a91c56689eba568d02972bd41"
   },
   "sha256": {
+    "Smart-Turn-v3-GGUF/smart-turn-v3.2-f32.gguf": "11f0206e008279b9e8740bde40e6911243003b644c76154659a671b1a4fd5e62",
     "ACE-Step-1.5-GGUF/LICENSE-text-encoder.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "ACE-Step-1.5-GGUF/LICENSE.md": "05a6bce42a62636d2cfb24139cc008b6b899754e244175814bb5dd2f4a485357",
     "ACE-Step-1.5-GGUF/NOTICE-text-encoder.txt": "abcef2f80dbb01a06c253e96a152a84ed6b84fd012c598d8866d96b92a6350e8",
@@ -1257,6 +1259,7 @@
     "Wan2.2-T2V-A14B-GGUF/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   },
   "sizes": {
+    "Smart-Turn-v3-GGUF/smart-turn-v3.2-f32.gguf": 32006240,
     "ACE-Step-1.5-GGUF/LICENSE-text-encoder.txt": 11358,
     "ACE-Step-1.5-GGUF/LICENSE.md": 1064,
     "ACE-Step-1.5-GGUF/NOTICE-text-encoder.txt": 301,
