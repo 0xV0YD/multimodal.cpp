@@ -31,3 +31,16 @@
 | Apple M6 Mac GPU | 16-bit, F16, footprint / with model files | Multimodal.cpp<br>audio.cpp<br>PyTorch | 50.6 ms<br>75.8 ms<br>**34.9 ms** | –<br>–<br>– | **62 / 229 MiB**<br>269 / 269 MiB<br>769 / 769 MiB | – | **2.3 s**<br>5.6 s<br>3.2 s |
 | Apple M6 Mac GPU | 16-bit, BF16, footprint / with model files | Multimodal.cpp<br>audio.cpp<br>PyTorch | 50.1 ms<br>80.2 ms<br>**34.5 ms** | –<br>–<br>– | **60 / 228 MiB**<br>269 / 269 MiB<br>769 / 769 MiB | – | **2.4 s**<br>5.6 s<br>3.1 s |
 | Apple M6 Mac GPU | 8-bit, footprint / with model files | Multimodal.cpp<br>audio.cpp | **50.0 ms**<br>77.4 ms | –<br>– | **60 / 151 MiB**<br>205 / 205 MiB | – | **2.2 s**<br>5.6 s |
+
+## M5 fused-path diagnostics
+
+The M5 diagnostic run used the same 5.875-second input and toggled only the AST encoder fusion capability. The graph-compute values in the main benchmark table exclude graph construction; full `Model::run()` includes graph construction and planning. RSS is a post-load process-RSS sample, not the final peak-memory measurement.
+
+| Precision | Fused encoder | Full `Model::run()` | Request | Real-time users | RSS sample |
+|---|---|---:|---:|---:|---:|
+| F16 | off | 108 ms | 112 ms | 32 | 128 MiB |
+| F16 | on | 37 ms | 46 ms | 64 | 127 MiB |
+| BF16 | off | 122 ms | 123 ms | 32 | 90 MiB |
+| BF16 | on | 64 ms | 70 ms | 64 | 109 MiB |
+
+The fused graph-compute measurements are 35.4 ms F16 and 38.8 ms BF16. The full `Model::run()` measurements are 37 ms F16 and 64 ms BF16 because they include graph construction and planning. The fused path dispatches on M5 without an M5-specific kernel implementation.
