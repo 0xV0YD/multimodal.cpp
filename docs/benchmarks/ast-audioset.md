@@ -34,13 +34,13 @@
 
 ## M5 fused-path diagnostics
 
-The M5 diagnostic run used the same 5.875-second input and toggled only the AST encoder fusion capability. The graph-compute values in the main benchmark table exclude graph construction; full `Model::run()` includes graph construction and planning. RSS is a post-load process-RSS sample, not the final peak-memory measurement.
+The final M5 diagnostic run used the same 5.875-second input, fresh servers, warm-up requests, and the same request format. The graph-compute values exclude graph construction; full `Model::run()` includes graph construction and planning. Peak RSS was sampled during the warm workload.
 
-| Precision | Fused encoder | Full `Model::run()` | Request | Real-time users | RSS sample |
-|---|---|---:|---:|---:|---:|
-| F16 | off | 108 ms | 112 ms | 32 | 128 MiB |
-| F16 | on | 37 ms | 46 ms | 64 | 127 MiB |
-| BF16 | off | 122 ms | 123 ms | 32 | 90 MiB |
-| BF16 | on | 64 ms | 70 ms | 64 | 109 MiB |
+| Precision | Fused encoder | Graph compute | Full `Model::run()` | Peak RSS | Real-time users | PyTorch MPS |
+|---|---|---:|---:|---:|---:|---:|
+| F16 | off | 106 ms | 106 ms | 138 MiB | 32 | 58.6 ms |
+| F16 | on | 60 ms | 60 ms | 125 MiB | 64 | 58.6 ms |
+| BF16 | off | 112 ms | 112 ms | 139 MiB | 32 | 66.7 ms |
+| BF16 | on | 74 ms | 75 ms | 109 MiB | 64 | 66.7 ms |
 
-The fused graph-compute measurements are 35.4 ms F16 and 38.8 ms BF16. The full `Model::run()` measurements are 37 ms F16 and 64 ms BF16 because they include graph construction and planning. The fused path dispatches on M5 without an M5-specific kernel implementation.
+Per-stage timing for the fused path was approximately: audio decode 0.1 ms, resampling and AST feature extraction 1.4 ms, graph construction/allocation 0.2–0.4 ms, Metal graph compute 60 ms F16 or 74 ms BF16, and logits readback below 0.01 ms. PyTorch's corresponding CPU-side preprocessing was 2.7/3.0 ms decode, 21/27 ms resampling, and 313/620 ms feature extraction for F16/BF16; its synchronized MPS forwards were 58.6/66.7 ms. The fused path dispatches on M5 without an M5-specific kernel implementation.
